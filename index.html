@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>⚡ 피카파크</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="qrcode.js" defer></script>
+<style>
+@font-face{font-family:'Galmuri';src:url('fonts/Galmuri11.woff2') format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:'Galmuri';src:url('fonts/Galmuri11-Bold.woff2') format('woff2');font-weight:700;font-display:swap}
+:root{--ink:#1f2340;--sub:#6b6f8a;--yel:#ffd23f;--bg:#fff7df}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#2a2550;color:var(--ink);font-family:'Galmuri','Malgun Gothic',sans-serif}
+button{font-family:inherit;cursor:pointer}
+input,select{font-family:inherit;font-size:18px;padding:10px 12px;border:3px solid #e3dcff;border-radius:12px;width:100%;background:#fff}
+[hidden]{display:none!important}
+#home,#lobby,#teacher{min-height:100%;display:flex;align-items:center;justify-content:center;padding:20px;
+  background:radial-gradient(circle at 20% 10%,#4d3f9e,#2a2550 60%)}
+.card{background:var(--bg);border:4px solid #1f2340;border-radius:22px;padding:26px 28px;width:min(460px,100%);box-shadow:0 10px 0 #15122e}
+h1{margin:0 0 4px;font-size:34px}
+h1 small{font-size:16px;color:var(--sub)}
+.logo{display:inline-block;background:var(--yel);border:3px solid #1f2340;border-radius:12px;padding:0 6px;transform:rotate(-6deg)}
+.sub{color:var(--sub);margin:6px 0 14px}
+.tiny{font-size:12px}
+label{display:block;font-weight:700;margin:12px 0 4px}
+label input,label select{margin-top:6px}
+.go{display:block;width:100%;margin-top:14px;font-size:20px;font-weight:700;padding:12px;border:3px solid #1f2340;border-radius:14px;background:var(--yel);color:var(--ink);box-shadow:0 4px 0 #1f2340}
+.go:active{transform:translateY(3px);box-shadow:0 1px 0 #1f2340}
+.go.ghost{background:#fff}
+.go.small{width:auto;margin:0;font-size:16px;padding:8px 14px;white-space:nowrap}
+.row{display:flex;gap:8px;margin-top:14px;align-items:center}
+.solo{display:flex;gap:6px;align-items:center;margin-top:16px;flex-wrap:wrap}
+.solo span{font-weight:700;margin-right:4px}
+.msg{color:#c0392b;min-height:1.2em;margin:10px 0 0}
+.foot{margin:14px 0 0;text-align:center}
+.foot a{color:var(--sub)}
+.teams{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:8px}
+.teamBtn{border:3px solid var(--c);background:#fff;border-radius:12px;padding:10px 4px;font-size:18px;font-weight:700;color:var(--c)}
+.teamBtn small{display:block;color:var(--sub);font-size:12px;font-weight:400}
+.big{font-size:22px;font-weight:700;margin:8px 0}
+.lobbyMice{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin:14px 0}
+.lm{display:flex;flex-direction:column;align-items:center;font-size:14px}
+.lm img{width:66px;height:66px;image-rendering:auto}
+/* 게임 */
+#game{position:fixed;inset:0;display:flex;flex-direction:column;background:#2a2550}
+#bar{display:flex;align-items:center;gap:8px;padding:6px 10px;background:#1f1b3d;color:#fff;flex-wrap:wrap}
+#bar .stage{font-size:15px}
+#bar .stage b{background:var(--yel);color:#1f2340;border-radius:6px;padding:1px 6px;margin-right:2px}
+#bar .grow{flex:1}
+#bar button{background:#3b3570;color:#fff;border:2px solid #6d64c4;border-radius:10px;padding:5px 10px;font-size:14px}
+#hudDeath{font-size:15px}
+#hudTeam{display:flex;gap:4px;flex-wrap:wrap}
+.chip{display:inline-block;border:2px solid var(--c);border-left:10px solid var(--c);background:#fff;color:#1f2340;border-radius:8px;padding:1px 6px;font-size:12px}
+.chip.me{box-shadow:0 0 0 2px #fff}
+#soloHelp{font-size:12px;color:#ffd23f}
+#cvWrap{flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative}
+#cvWrap canvas{display:block;border-radius:10px;background:#bfe6ff}
+#hint{position:absolute;top:56px;right:14px;width:min(380px,90vw);background:#fff7df;border:3px solid #1f2340;border-radius:14px;padding:12px 16px;z-index:5;box-shadow:0 6px 0 #15122e}
+#hint h3{margin:0 0 6px}
+#hint ol{margin:0;padding-left:0;list-style:none}
+#hint li{margin:6px 0;line-height:1.45}
+#toast{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);background:#1f2340;color:#fff;padding:8px 16px;border-radius:10px;z-index:6}
+.over{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;background:rgba(20,16,45,.75);color:#fff;z-index:8;text-align:center;padding:20px}
+#doneBox{background:rgba(20,16,45,.55)}
+.rank{list-style:none;padding:0;margin:10px auto;text-align:left;font-size:20px;max-width:520px}
+.rank li{background:#fff7df;color:#1f2340;border-radius:12px;padding:8px 14px;margin:6px 0}
+.rank li.mine{outline:4px solid var(--yel)}
+.medal{display:inline-block;min-width:44px}
+#picker{position:fixed;inset:0;background:rgba(20,16,45,.7);display:flex;align-items:center;justify-content:center;z-index:20}
+.pk{background:#fff7df;border:4px solid #1f2340;border-radius:18px;padding:16px;width:min(520px,94vw);max-height:86vh;overflow:auto}
+.pkHead{display:flex;justify-content:space-between;align-items:center;font-size:20px}
+.x{border:0;background:none;font-size:22px}
+.tabs{display:flex;gap:6px;margin:10px 0}
+.tab{flex:1;padding:8px;border:3px solid #1f2340;border-radius:10px;background:#fff;font-size:16px;font-weight:700}
+.tab.on{background:var(--yel)}
+.pkItem{display:block;width:100%;text-align:left;margin:6px 0;padding:10px 12px;border:2px solid #d6cff5;border-radius:10px;background:#fff;font-size:16px}
+.pkItem.on{border-color:#1f2340;background:#fff2b3}
+/* 선생님 */
+#teacher{align-items:flex-start}
+.tv{width:100%;max-width:1400px;color:#fff}
+.tvHead{display:flex;gap:16px;align-items:center;flex-wrap:wrap;background:#1f1b3d;border-radius:16px;padding:12px 16px}
+.code small{display:block;font-size:13px;color:#bbb}
+.code b{font-size:52px;letter-spacing:4px;color:var(--yel)}
+.url{font-size:14px;color:#ccc;flex:1;word-break:break-all}
+.qr{background:#fff;border-radius:8px;cursor:zoom-in;line-height:0}
+.tvBtns{display:flex;gap:8px;flex-wrap:wrap}
+.tvBtns .go{width:auto;margin:0;font-size:17px;padding:8px 14px}
+.tvBtns select{width:auto;margin:0;border:2px solid #1f2340;border-radius:10px;padding:6px 8px;font:inherit;font-size:15px;background:#fff}
+.tGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin-top:14px}
+.tCard{background:#fff7df;color:#1f2340;border-radius:16px;border:4px solid var(--c);padding:12px 14px}
+.tTop{display:flex;justify-content:space-between;font-size:22px}
+.tTop b{color:var(--c)}
+.tMem{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0;min-height:24px}
+.tWhere{font-size:17px;font-weight:700}
+.tMeta{color:var(--sub);margin-top:4px}
+.mini{margin-top:8px;border:2px solid #1f2340;border-radius:8px;background:#fff;padding:4px 10px}
+.endTv{background:#1f1b3d;border-radius:16px;margin-top:14px;padding:10px 16px;text-align:center}
+#qrBig{position:fixed;inset:0;background:rgba(255,255,255,.97);display:flex;align-items:center;justify-content:center;z-index:30;color:#1f2340;text-align:center}
+#qrBig .bigCode{font-size:40px;margin-top:10px}
+#qrBig .bigCode b{font-size:64px}
+#qrBig .url{color:#555;font-size:18px}
+.charGrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin:8px 0}.charBtn{min-width:0;background:#fff;border:2px solid #e3dcff;border-radius:9px;padding:4px 1px;color:var(--ink);font-size:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}.charBtn img{width:100%;height:48px;object-fit:contain}.charBtn.selected{border-color:#1f2340;background:#fff0a3;box-shadow:0 0 0 2px #ffd23f}.charBtn span{overflow-wrap:anywhere}.lm img{object-fit:contain}.charWrap[hidden],.charBtn[hidden]{display:none}
+#touchPad{display:none}
+body.touch #touchPad{display:block;position:absolute;inset:0;pointer-events:none;z-index:5}
+#touchPad button{pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;width:74px;height:74px;border-radius:50%;border:3px solid rgba(255,255,255,.85);background:rgba(31,27,61,.45);color:#fff;font-size:26px;font-family:inherit}
+#touchPad button.on{background:rgba(255,210,63,.75);color:#1f2340}
+#touchPad .tpL{position:absolute;left:14px;bottom:14px;display:flex;gap:14px}
+#touchPad .tpR{position:absolute;right:14px;bottom:14px;display:flex;gap:14px;align-items:flex-end}
+#touchPad .jump{width:92px;height:92px;font-size:20px;font-weight:bold}
+#touchPad .small{width:58px;height:58px;font-size:20px}
+#touchPad .tpTop{position:absolute;left:14px;top:10px;display:flex;gap:8px}
+#touchPad .tpTop button{width:auto;height:40px;border-radius:12px;font-size:15px;padding:0 12px}
+#touchPad .tpTop button[hidden]{display:none}
+body.touch #soloHelp{display:none}
+#bar button.locked{opacity:.7}
+@media (orientation:portrait) and (pointer:coarse){#cvWrap::before{content:'📱 휴대폰을 가로로 돌리면 더 크게 보여요';position:absolute;top:8px;left:50%;transform:translateX(-50%);background:#1f2340;color:#fff;padding:6px 12px;border-radius:10px;font-size:13px;z-index:6;white-space:nowrap}#touchPad .tpTop{top:48px}}
+/* 가로 휴대폰: 위 막대를 얇게 해서 게임 화면을 키움 */
+@media (pointer:coarse) and (max-height:560px){#bar{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;padding:3px 8px;gap:6px;scrollbar-width:none}#bar::-webkit-scrollbar{display:none}#bar .stage,#hudDeath{font-size:12px}#bar button{padding:2px 8px;font-size:12px;border-radius:8px;flex:none}#hudTeam{flex-wrap:nowrap}.chip{font-size:10px;padding:0 4px}#soloHelp{display:none}#cvWrap canvas{border-radius:0}#touchPad button{width:64px;height:64px;font-size:22px}#touchPad .jump{width:80px;height:80px;font-size:18px}#touchPad .small{width:52px;height:52px}#touchPad .tpTop button{height:34px;font-size:13px;padding:0 10px}#hint{top:44px}}
+h1.tl{margin:0 0 6px;text-align:center;line-height:0}h1.tl small{display:block;line-height:1.4;font-size:16px;margin-top:4px}.titleLogo{width:min(100%,340px);height:auto;filter:drop-shadow(0 4px 6px rgba(0,0,0,.25))}
+.ptabs{display:flex;gap:6px;margin:8px 0 6px}.ptab{flex:1;padding:10px;border-radius:12px;border:3px solid #1f2340;background:#fff;font:inherit;font-weight:700;cursor:pointer}.ptab.on{background:var(--yel)}
+.pv[hidden]{display:none}
+#qrBig .invBox p{margin:10px 0}#qrBig .invBtns{display:flex;gap:10px;justify-content:center}#qrBig .invBtns .go{width:auto;margin:0;padding:10px 18px}#qrBig .invBox img{max-width:70vmin;height:auto}
+.solo button.sel{background:var(--yel);color:#1f2340;border-color:#1f2340}
+#btnSoloStart{margin-top:12px}#btnSoloStart:disabled{opacity:.45}
+.soloRow{display:flex;align-items:center;gap:8px;margin-top:8px}.soloRow>b{min-width:34px}
+.charGrid.mini{flex:1;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px;margin:0}.charGrid.mini .charBtn{padding:2px}.charGrid.mini img{height:30px}
+</style>
+</head>
+<body>
+<div id="home"></div>
+<div id="lobby" hidden></div>
+<div id="teacher" hidden></div>
+<div id="game" hidden>
+  <div id="bar">
+    <span class="stage" id="hudStage"></span>
+    <span id="hudDeath"></span>
+    <span id="hudTeam"></span>
+    <span id="soloHelp" hidden></span>
+    <span class="grow"></span>
+    <button id="btnHint">💡 공략(H)</button>
+    <button id="btnReset">↺ 다시</button>
+    <button id="btnPick" hidden>🗺 맵 고르기</button>
+    <button id="btnInvite" hidden>📲 친구 초대</button>
+    <button id="btnExit">나가기</button>
+  </div>
+  <div id="cvWrap">
+    <div id="hint" hidden><h3>💡 공략</h3><ol id="hintList"></ol></div>
+    <div id="toast" hidden></div>
+    <div id="pauseBox" class="over" hidden><div class="big">⏸ 선생님이 잠깐 멈췄어요</div><p>앞을 봐 주세요</p></div>
+    <div id="doneBox" class="over" hidden></div>
+    <div id="endBox" class="over" hidden></div>
+  </div>
+</div>
+<div id="picker" hidden></div>
+<div id="qrBig" hidden></div>
+<script src="characters/names.js?v=rm6"></script>
+<script src="levels.js?v=rm16"></script>
+<script src="levels_hard.js?v=rm16"></script>
+<script src="levels_top.js?v=rm16"></script>
+<script src="levels_hell.js?v=rm16"></script>
+<script src="levels_new.js?v=rm17"></script>
+<script src="character-motion.js?v=rm20"></script>
+<script src="game.js?v=rm19"></script>
+</body>
+</html>
