@@ -33,14 +33,16 @@ const MAX_SLOTS = 8;
 // characters/c0.png ~ c14.png 그림이 있으면 고르기 화면이 나타나고, 없으면 기본 찌릿이 (이름은 characters/names.js 의 window.PP_CHAR_NAMES, 없으면 번호)
 const CHAR_MAX = 15;
 const CHAR_NAMES = Array.from({length: CHAR_MAX}, (_, i) => (window.PP_CHAR_NAMES || [])[i] || `${i + 1}번`);
-const validChar = (v, fallback=0) => Number.isInteger(v) && v >= 0 && v < CHAR_NAMES.length ? v : fallback;
+const HIDDEN_CHARS = [11, 13, 14];   // 변신·진화로만 나오는 모습(모르페코 배고픈 모양, 빠모트, 빠르모트)은 고르기에서 뺌
+const baseChar = v => v === 11 ? 10 : (v === 13 || v === 14) ? 12 : v;
+const validChar = (v, fallback=0) => baseChar(Number.isInteger(v) && v >= 0 && v < CHAR_NAMES.length ? v : fallback);
 let chosenChar = validChar(Number(localStorage.pp_char ?? 0));
 const CHAR_IMAGES = CHAR_NAMES.map((name,i) => { const im = new Image(); im.onload = () => document.querySelectorAll(`.charBtn[data-char="${i}"]`).forEach(b => { b.hidden = false; const wrap = b.closest('.charWrap'); if(wrap) wrap.hidden = false; }); im.src = `characters/c${i}.png?v=rm11`; return im; });
 if(window.PPMotion) window.PPMotion.init(CHAR_IMAGES);
 const charOk = i => { const im = CHAR_IMAGES[i]; return !!(im && im.complete && im.naturalWidth); };
 const charSrc = (i, slot) => charOk(i) ? `characters/c${i}.png?v=rm11` : spr(slot).toDataURL();
 let SOLO_CHARS = []; try { SOLO_CHARS = JSON.parse(localStorage.pp_solo || '[]') || []; } catch(e){}
-function charGrid(){ const any = CHAR_IMAGES.some((_, i) => charOk(i)); return `<div class="charWrap"${any ? '' : ' hidden'}><label>내 캐릭터 선택</label><div class="charGrid">${CHAR_NAMES.map((n,i)=>`<button type="button" class="charBtn${i===chosenChar?' selected':''}" data-char="${i}" aria-pressed="${i===chosenChar}"${charOk(i) ? '' : ' hidden'}><img src="characters/c${i}.png?v=rm11" alt=""><span>${esc(n)}</span></button>`).join('')}</div></div>`; }
+function charGrid(){ const any = CHAR_IMAGES.some((_, i) => charOk(i)); return `<div class="charWrap"${any ? '' : ' hidden'}><label>내 캐릭터 선택</label><div class="charGrid">${CHAR_NAMES.map((n,i)=>HIDDEN_CHARS.includes(i) ? '' : `<button type="button" class="charBtn${i===chosenChar?' selected':''}" data-char="${i}" aria-pressed="${i===chosenChar}"${charOk(i) ? '' : ' hidden'}><img src="characters/c${i}.png?v=rm11" alt=""><span>${esc(n)}</span></button>`).join('')}</div></div>`; }
 function bindChars(){ document.querySelectorAll('.charWrap .charBtn').forEach(b=>b.onclick=()=>{ chosenChar=+b.dataset.char; localStorage.pp_char=chosenChar; document.querySelectorAll('.charWrap .charBtn').forEach(x=>{const on=+x.dataset.char===chosenChar; x.classList.toggle('selected',on); x.setAttribute('aria-pressed',on);}); }); }
 
 
@@ -1851,7 +1853,7 @@ function homePlay(){
     $('#btnSoloStart').disabled = !n;
     const any = CHAR_IMAGES.some((_, i) => charOk(i));
     $('#soloChars').innerHTML = !n || !any ? '' : Array.from({length: n}, (_, p) => `<div class="soloRow"><b style="color:${COLORS[p % COLORS.length].c}">${p + 1}번</b>
-      <div class="charGrid mini">${CHAR_NAMES.map((nm, i) => charOk(i) ? `<button type="button" class="charBtn${pick[p] === i ? ' selected' : ''}" data-p="${p}" data-char="${i}" title="${esc(nm)}"><img src="characters/c${i}.png?v=rm11" alt=""></button>` : '').join('')}</div></div>`).join('');
+      <div class="charGrid mini">${CHAR_NAMES.map((nm, i) => charOk(i) && !HIDDEN_CHARS.includes(i) ? `<button type="button" class="charBtn${pick[p] === i ? ' selected' : ''}" data-p="${p}" data-char="${i}" title="${esc(nm)}"><img src="characters/c${i}.png?v=rm11" alt=""></button>` : '').join('')}</div></div>`).join('');
     $('#soloChars').querySelectorAll('.charBtn').forEach(b => b.onclick = () => { pick[+b.dataset.p] = +b.dataset.char; localStorage.pp_solo = JSON.stringify(pick); draw(); });
   };
   $('#home').querySelectorAll('.solo button').forEach(b => b.onclick = () => { n = +b.dataset.n; for(let p = 0; p < n; p++) if(pick[p] == null) pick[p] = (chosenChar + p) % CHAR_NAMES.length; draw(); });
@@ -1907,7 +1909,7 @@ function startSolo(n){
 }
 
 // ───────── 선생님 TV (?teacher) ─────────
-const TC = {room: null, info: null, t: {}, refs: []};
+const TC = {room: null, info: null, t: {}, refs: [], pos: {}, mini: localStorage.pp_tmini === '1', big: 0};
 const HINT_OPTS = [[0, '바로 볼 수 있음'], [30, '맵 시작 30초 뒤'], [60, '1분 뒤'], [120, '2분 뒤'], [180, '3분 뒤'], [300, '5분 뒤'], [-1, '안 보여 줌 (선생님 버튼으로만)']];
 function teacherHome(){
   showOnly('#teacher');
@@ -1945,7 +1947,7 @@ function teacherOpen(code){
   ir.on('value', s => {
     TC.info = s.val();
     if(!TC.info){ localStorage.removeItem('pp_troom'); return teacherHome(); }
-    for(let k = 1; k <= TC.info.teams; k++) if(!TC.refs.some(r => r._k === k)) watchTeam(k);
+    for(let k = 1; k <= TC.info.teams; k++){ if(!TC.refs.some(r => r._k === k)) watchTeam(k); if(TC.mini && !TC.refs.some(r => r._pk === k)) watchPos(k); }
     drawTeacher();
   });
 }
@@ -1956,6 +1958,70 @@ function watchTeam(k){
     r.on('value', s => { TC.t[k][p] = s.val(); drawTeacher(); });
   });
 }
+// 모둠 화면 미리보기: 친구들 위치(p)를 받아 작은 지도로 그림. 켰을 때만 받음(데이터 아끼기)
+function watchPos(k){
+  const r = R(`rooms/${TC.room}/t/${k}/p`); r._pk = k; TC.refs.push(r);
+  r.on('value', s => { TC.pos[k] = s.val() || {}; });
+}
+function setMini(on){
+  TC.mini = on; localStorage.pp_tmini = on ? '1' : '0';
+  if(on){ for(let k = 1; k <= (TC.info ? TC.info.teams : 0); k++) if(!TC.refs.some(r => r._pk === k)) watchPos(k); }
+  else { TC.refs.filter(r => r._pk).forEach(r => r.off()); TC.refs = TC.refs.filter(r => !r._pk); TC.pos = {}; TC.big = 0; }
+  drawTeacher();
+}
+const miniCache = {};
+function miniLevel(stage){
+  if(miniCache[stage]) return miniCache[stage];
+  const L = LV[stage]; if(!L) return null;
+  const lv = parseLevel(L), S = 10, th = THEMES[L.th || L.diff] || THEMES['중'];
+  const c = document.createElement('canvas'); c.width = lv.W * S; c.height = lv.H * S;
+  const g = c.getContext('2d');
+  for(let y = 0; y < lv.H; y++) for(let x = 0; x < lv.W; x++){
+    const k = lv.kind[y*lv.W + x], px = x*S, py = y*S;
+    if(k === 1){ g.fillStyle = th.soil; g.fillRect(px, py, S, S); if(y === 0 || lv.kind[(y-1)*lv.W + x] !== 1){ g.fillStyle = th.top; g.fillRect(px, py, S, 3); } }
+    else if(k === 2 || k === 9 || k === 13){ g.fillStyle = '#8a929c'; g.beginPath(); const up = k !== 9; g.moveTo(px, up ? py + S : py); g.lineTo(px + S/2, up ? py + 3 : py + S - 3); g.lineTo(px + S, up ? py + S : py); g.fill(); }
+    else if(k === 5){ g.fillStyle = '#bfe9ff'; g.fillRect(px, py, S, S); }
+    else if(k === 6){ g.fillStyle = '#d9b27a'; g.fillRect(px, py, S, S/2); }
+    else if(k === 7 || k === 8){ g.fillStyle = '#555c66'; g.fillRect(px, py, S, S); }
+    else if(k === 11){ g.fillStyle = 'rgba(166,108,255,.75)'; g.fillRect(px, py, S, S); }
+    else if(k === 3 || k === 4 || k === 12){ g.fillStyle = 'rgba(233,180,76,.55)'; g.fillRect(px, py, S, S); }
+    else if(k === 14){ g.fillStyle = '#e5484d'; g.fillRect(px + 2, py + 2, S - 4, S - 4); }
+  }
+  return miniCache[stage] = {lv, c, S};
+}
+function drawMinis(){
+  if(!TC.mini) return;
+  document.querySelectorAll('#teacher canvas.tMini').forEach(cv => {
+    const k = +cv.dataset.k, tk = TC.t[k] || {}, st = tk.st || {}, ML = miniLevel(st.stage);
+    const g = cv.getContext('2d'), W = cv.width, H = cv.height;
+    g.fillStyle = '#bfe6ff'; g.fillRect(0, 0, W, H);
+    if(!ML || st.done){ g.fillStyle = '#1f2340'; g.font = 'bold 18px sans-serif'; g.textAlign = 'center'; g.fillText(st.done ? '🎉 모두 클리어!' : '기다리는 중', W/2, H/2); return; }
+    const {lv, c, S} = ML, z = H / (lv.H * S), slots = tk.s || {}, pos = TC.pos[k] || {}, who = {};
+    Object.keys(slots).forEach(sk => { const v = slots[sk]; if(v && v.id) who[v.id] = {slot: +sk, char: v.char, n: v.n}; });
+    const ps = Object.keys(pos).map(id => { const a = String(pos[id]).split(','); return {id, x: +a[1], y: +a[2], f: +a[3], w: who[id]}; }).filter(P => P.w && isFinite(P.x));
+    const viewW = W / z, cx = ps.length ? ps.reduce((s, P) => s + P.x, 0) / ps.length * S / T : lv.spawn.x * S;
+    const vx = Math.max(0, Math.min(lv.W * S - viewW, cx - viewW / 2));
+    g.save(); g.scale(z, z); g.translate(-vx, 0);
+    g.drawImage(c, 0, 0);
+    const sc = S / T;
+    if(lv.door){ const d = lv.door; g.fillStyle = st.open ? '#4cc764' : '#8d5a3b'; g.fillRect(d.x*sc, d.y*sc, d.w*sc, d.h*sc); g.strokeStyle = '#1f2340'; g.lineWidth = 1; g.strokeRect(d.x*sc, d.y*sc, d.w*sc, d.h*sc); }
+    g.font = `${Math.round(S * 1.4)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    if(lv.key && !st.key && !st.open) g.fillText('🔑', (lv.key.x + 10) * sc, (lv.key.y + 10) * sc);
+    ps.forEach(P => {
+      const im = CHAR_IMAGES[validChar(P.w.char, P.w.slot % CHAR_NAMES.length)], px = (P.x + PW/2) * sc, py = (P.y + PH) * sc, sz = S * 1.9;
+      if(st.in && st.in[P.id]) g.globalAlpha = .35;
+      if(im && im.complete && im.naturalWidth){ g.save(); g.translate(px, py); if(P.f < 0) g.scale(-1, 1); g.drawImage(im, -sz/2, -sz, sz, sz); g.restore(); }
+      else { g.fillStyle = COLORS[P.w.slot % COLORS.length].c; g.beginPath(); g.arc(px, py - S*.7, S*.7, 0, Math.PI*2); g.fill(); }
+      g.globalAlpha = 1;
+      g.fillStyle = COLORS[P.w.slot % COLORS.length].c; g.strokeStyle = '#1f2340'; g.lineWidth = 1;
+      g.beginPath(); g.arc(px, py - sz - S*.5, S*.55, 0, Math.PI*2); g.fill(); g.stroke();
+      g.fillStyle = '#1f2340'; g.font = `bold ${Math.round(S*.8)}px sans-serif`; g.fillText(P.w.slot + 1, px, py - sz - S*.45);
+      if(st.key === P.id){ g.font = `${Math.round(S * 1.2)}px sans-serif`; g.fillText('🔑', px + S, py - sz); }
+    });
+    g.restore();
+  });
+}
+setInterval(drawMinis, 150);
 function studentUrl(){ return location.origin + location.pathname + '?room=' + TC.room; }
 function drawTeacher(){
   const I = TC.info; if(!I) return;
@@ -1972,6 +2038,7 @@ function drawTeacher(){
         ${state === 'play' ? `<button class="go ${I.pause ? '' : 'ghost'}" id="tPause">${I.pause ? '▶ 다시 시작' : '⏸ 잠깐 멈춤'}</button><button class="go ghost" id="tEnd">⏹ 끝내기</button>` : ''}
         ${state === 'end' ? '<button class="go ghost" id="tBack">↩ 다시 진행</button>' : ''}
         ${state === 'play' ? '<button class="go ghost" id="tHintAll">💡 모두 공략 열기</button>' : ''}
+        ${state === 'play' ? `<button class="go ${TC.mini ? '' : 'ghost'}" id="tMini">👀 모둠 화면 ${TC.mini ? '끄기' : '보기'}</button>` : ''}
         <select id="tHintLive" title="공략이 저절로 열리는 때">${HINT_OPTS.map(([v, t]) => `<option value="${v}"${v === (I.hint == null ? 0 : I.hint) ? ' selected' : ''}>💡 ${t}</option>`).join('')}</select>
         <button class="go ghost" id="tNew">🆕 새 방</button>
       </div>
@@ -1982,9 +2049,10 @@ function drawTeacher(){
       const idx = c.indexOf(st.stage), L = LV[st.stage];
       const where = state === 'lobby' ? '기다리는 중' : st.done ? '🎉 모두 클리어!' : L ? `${idx + 1}/${c.length} · ${esc(L.name)}` : '-';
       const inN = Object.keys(st.in || {}).length;
-      return `<div class="tCard" style="--c:${TEAM_COL[(k-1) % TEAM_COL.length]}">
+      return `<div class="tCard${TC.mini && TC.big === k ? ' tBig' : ''}" style="--c:${TEAM_COL[(k-1) % TEAM_COL.length]}">
         <div class="tTop"><b>${k}모둠</b><span>${mem.length}명</span></div>
         <div class="tMem">${mem.map(m => `<span class="chip" style="--c:${COLORS[m.slot % COLORS.length].c}">${m.slot + 1} ${esc(m.n)}</span>`).join('') || '<span class="sub">아직 없음</span>'}</div>
+        ${TC.mini && state === 'play' ? `<canvas class="tMini" data-k="${k}" width="${TC.big === k ? 720 : 300}" height="${TC.big === k ? 408 : 170}" title="누르면 크게·작게"></canvas>` : ''}
         <div class="tWhere">${where}</div>
         <div class="tMeta">💥 ${st.deaths || 0}${st.key ? ' · 🔑' : ''}${st.open ? ` · 🚪 ${inN}/${mem.length}` : ''}</div>
         ${state === 'play' && !st.done ? `<button class="mini" data-skip="${k}">⏭ 다음 맵</button> ${st.hu === st.stage ? '<span class="sub">💡 공략 열림</span>' : `<button class="mini" data-hint="${k}">💡 공략 열기</button>`}` : ''}
@@ -2011,6 +2079,9 @@ function drawTeacher(){
   $('#teacher').querySelectorAll('[data-skip]').forEach(b => b.onclick = () => teacherSkip(+b.dataset.skip));
   $('#teacher').querySelectorAll('[data-hint]').forEach(b => b.onclick = () => teacherHint(+b.dataset.hint));
   on('#tHintAll', () => { for(let k = 1; k <= I.teams; k++) teacherHint(k); });
+  on('#tMini', () => setMini(!TC.mini));
+  $('#teacher').querySelectorAll('canvas.tMini').forEach(cv => cv.onclick = () => { TC.big = TC.big === +cv.dataset.k ? 0 : +cv.dataset.k; drawTeacher(); });
+  drawMinis();
   const hl = $('#tHintLive'); if(hl) hl.onchange = () => R(`rooms/${TC.room}/info/hint`).set(+hl.value);
 }
 async function teacherStart(){
