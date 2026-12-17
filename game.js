@@ -33,7 +33,8 @@ const MAX_SLOTS = 8;
 // characters/c0.png ~ c14.png 그림이 있으면 고르기 화면이 나타나고, 없으면 기본 찌릿이 (이름은 characters/names.js 의 window.PP_CHAR_NAMES, 없으면 번호)
 const CHAR_MAX = 15;
 const CHAR_NAMES = Array.from({length: CHAR_MAX}, (_, i) => (window.PP_CHAR_NAMES || [])[i] || `${i + 1}번`);
-const HIDDEN_CHARS = [11, 13, 14];   // 변신·진화로만 나오는 모습(모르페코 배고픈 모양, 빠모트, 빠르모트)은 고르기에서 뺌
+const HIDDEN_CHARS = [11, 13, 14];
+const CHAR_ORDER = [0, 1, 2, 6, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14];   // 고르기 화면 순서(플러시·마이농은 나란히)   // 변신·진화로만 나오는 모습(모르페코 배고픈 모양, 빠모트, 빠르모트)은 고르기에서 뺌
 const baseChar = v => v === 11 ? 10 : (v === 13 || v === 14) ? 12 : v;
 const validChar = (v, fallback=0) => baseChar(Number.isInteger(v) && v >= 0 && v < CHAR_NAMES.length ? v : fallback);
 let chosenChar = validChar(Number(localStorage.pp_char ?? 0));
@@ -42,7 +43,7 @@ if(window.PPMotion) window.PPMotion.init(CHAR_IMAGES);
 const charOk = i => { const im = CHAR_IMAGES[i]; return !!(im && im.complete && im.naturalWidth); };
 const charSrc = (i, slot) => charOk(i) ? `characters/c${i}.png?v=rm11` : spr(slot).toDataURL();
 let SOLO_CHARS = []; try { SOLO_CHARS = JSON.parse(localStorage.pp_solo || '[]') || []; } catch(e){}
-function charGrid(){ const any = CHAR_IMAGES.some((_, i) => charOk(i)); return `<div class="charWrap"${any ? '' : ' hidden'}><label>내 캐릭터 선택</label><div class="charGrid">${CHAR_NAMES.map((n,i)=>HIDDEN_CHARS.includes(i) ? '' : `<button type="button" class="charBtn${i===chosenChar?' selected':''}" data-char="${i}" aria-pressed="${i===chosenChar}"${charOk(i) ? '' : ' hidden'}><img src="characters/c${i}.png?v=rm11" alt=""><span>${esc(n)}</span></button>`).join('')}</div></div>`; }
+function charGrid(){ const any = CHAR_IMAGES.some((_, i) => charOk(i)); return `<div class="charWrap"${any ? '' : ' hidden'}><label>내 캐릭터 선택</label><div class="charGrid">${CHAR_ORDER.map(i=>[CHAR_NAMES[i],i]).map(([n,i])=>HIDDEN_CHARS.includes(i) ? '' : `<button type="button" class="charBtn${i===chosenChar?' selected':''}" data-char="${i}" aria-pressed="${i===chosenChar}"${charOk(i) ? '' : ' hidden'}><img src="characters/c${i}.png?v=rm11" alt=""><span>${esc(n)}</span></button>`).join('')}</div></div>`; }
 function bindChars(){ document.querySelectorAll('.charWrap .charBtn').forEach(b=>b.onclick=()=>{ chosenChar=+b.dataset.char; localStorage.pp_char=chosenChar; document.querySelectorAll('.charWrap .charBtn').forEach(x=>{const on=+x.dataset.char===chosenChar; x.classList.toggle('selected',on); x.setAttribute('aria-pressed',on);}); }); }
 
 
@@ -1882,7 +1883,7 @@ function homePlay(){
     $('#btnSoloStart').disabled = !n;
     const any = CHAR_IMAGES.some((_, i) => charOk(i));
     $('#soloChars').innerHTML = !n || !any ? '' : Array.from({length: n}, (_, p) => `<div class="soloRow"><b style="color:${COLORS[p % COLORS.length].c}">${p + 1}번</b>
-      <div class="charGrid mini">${CHAR_NAMES.map((nm, i) => charOk(i) && !HIDDEN_CHARS.includes(i) ? `<button type="button" class="charBtn${pick[p] === i ? ' selected' : ''}" data-p="${p}" data-char="${i}" title="${esc(nm)}"><img src="characters/c${i}.png?v=rm11" alt=""></button>` : '').join('')}</div></div>`).join('');
+      <div class="charGrid mini">${CHAR_ORDER.map(i => [CHAR_NAMES[i], i]).map(([nm, i]) => charOk(i) && !HIDDEN_CHARS.includes(i) ? `<button type="button" class="charBtn${pick[p] === i ? ' selected' : ''}" data-p="${p}" data-char="${i}" title="${esc(nm)}"><img src="characters/c${i}.png?v=rm11" alt=""></button>` : '').join('')}</div></div>`).join('');
     $('#soloChars').querySelectorAll('.charBtn').forEach(b => b.onclick = () => { pick[+b.dataset.p] = +b.dataset.char; localStorage.pp_solo = JSON.stringify(pick); draw(); });
   };
   $('#home').querySelectorAll('.solo button').forEach(b => b.onclick = () => { n = +b.dataset.n; for(let p = 0; p < n; p++) if(pick[p] == null) pick[p] = (chosenChar + p) % CHAR_NAMES.length; draw(); });
