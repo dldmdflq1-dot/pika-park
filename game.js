@@ -381,8 +381,8 @@ function tileSolid(tx, ty, forBox, P){
   if(k === 4) return !G.jc.open;
   if(k === 12 || k === 14) return true;
   if(k === 13) return !!forBox;
-  if(k === 11) return forBox || !P || whoId(lv.whoAt[ty*lv.W + tx]) !== P.id;
-  if(k === 15) return forBox || !P || (G.st.key === P.id && !G.st.open);   // 🔑 벽: 열쇠 든 친구만 막힘   // 번호 전용 벽: 그 번호 친구만 지나감
+  if(k === 11) return forBox || !P || whoId(lv.whoAt[ty*lv.W + tx]) !== P.id;   // 번호 전용 벽: 그 번호 친구만 지나감
+  if(k === 15) return forBox || !P || (G.st.key === P.id && !G.st.open);   // 🔑 벽: 열쇠 든 친구만 막힘(상자도 막힘)
   return false;
 }
 function solidsFor(o, isBox){
@@ -476,7 +476,9 @@ function passKey(P, inp){              // 무거운 열쇠·🔑 벽 맵: 든 �
   if(wall && !P.nkHint){ P.nkHint = true; if(P.local) toast('🔑 열쇠를 들고는 이 벽을 못 지나가요! 벽 너머 친구에게 ↓ 로 건네줘요'); }
   // 🔑 벽 너머(한 칸 떨어진) 친구에게도 건넬 수 있음
   const across = Q => wall && Math.abs((P.y + PH) - (Q.y + PH)) <= 10 && Math.max(0, Math.max(P.x, Q.x) - Math.min(P.x + PW, Q.x + PW)) <= T + 10;
-  const near = Object.values(G.players).find(Q => Q !== P && !Q.inDoor && (touching(P, Q) || across(Q)));
+  // 🔑 벽 칸 안에 서 있는 친구는 받는 순간 벽에 끼어 밀려나므로 건네지 않음
+  const inWall = Q => { const lv = G.lv; if(!lv.nokey) return false; for(let ty = Math.floor(Q.y / T); ty <= Math.floor((Q.y + PH - 1) / T); ty++) for(let tx = Math.floor(Q.x / T); tx <= Math.floor((Q.x + PW - 1) / T); tx++) if(lv.kind[ty*lv.W + tx] === 15) return true; return false; };
+  const near = Object.values(G.players).find(Q => Q !== P && !Q.inDoor && !inWall(Q) && (touching(P, Q) || across(Q)));
   if(near && !P.passHint && G.st.kt && now() - G.st.kt > 20000){ P.passHint = true; if(P.local) toast('🤔 친구한테 딱 붙어서 ↓ 를 눌러 볼까?'); }   // 20초 동안 못 찾으면 살짝 알려 줌
   if(!near) P.passHint = false;
   if(!inp.down || !near || performance.now() - (G.passT || 0) < 700) return;
