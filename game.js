@@ -17,7 +17,7 @@ const ROOT = 'ginger-jelly/pikapark/';
 const T = 32, VH = 544;          // 칸 크기, 화면 높이(17칸)
 let VW = 960;                     // 화면 너비(30칸). 가로로 긴 휴대폰에서는 넓혀서 화면을 꽉 채움
 const PW = 22, PH = 24;                     // 찌릿이 몸 크기
-const GRAV = 2000, JV = 580, MAXF = 820;    // 점프 높이 ≈ 84px(2.6칸), 목마 1단 +24px
+const GRAV = 2000, JV = 580, MAXF = 820, GLIDE = 260;    // 점프 높이 ≈ 84px(2.6칸), 목마 1단 +24px
 const SPD = 165, ACC_G = 2600, ACC_A = 1700, PUSH = 70;
 const STEP = 1/60;
 
@@ -250,6 +250,7 @@ function onPos(all){
     const a = String(all[id]).split(',').map(Number);
     if(a[0] < G.run) return;                 // 지난 판 위치는 버림
     P.tx = a[1]; P.ty = a[2]; P.f = a[3] || 1; P.dir = a[4] || 0; P.anim = a[5] || 0; P.seen = performance.now();
+    P.lift = a.length > 6 && isFinite(a[6]) ? a[6] : null;   // 친구가 자기 화면에서 올라탄 엘리베이터 번호(-1 = 없음)
   });
 }
 
@@ -524,7 +525,7 @@ function stepPlayer(P, dt){
   }
   if(!inp.hold && !P.fullJ && P.vy < -260) P.vy = -260;
   if(P.vy >= 0) P.fullJ = false;
-  P.vy = Math.min(MAXF, P.vy + GRAV * dt);
+  P.vy = Math.min(validChar(P.char) === 7 && !heavyHolder(P) ? GLIDE : MAXF, P.vy + GRAV * dt);   // 에몽가는 천천히 떨어짐(활공)
   moveAxis(o, P.vx * dt, 'x', sol);
   if(o.hitRef !== undefined) P.vx = 0;
   moveAxis(o, P.vy * dt, 'y', sol);
@@ -752,6 +753,8 @@ function calcGroups(){
 // ───────── 무게 엘리베이터 (올라탄 친구 수만큼 내려감 · 짝이 있으면 시소) ─────────
 function onLift(P, l){
   if(P.inDoor) return false;
+  // 다른 친구는 그 친구 화면이 알려 준 대로 셈 → 둘의 화면에서 시소 무게가 똑같아짐(위치가 조금 늦게 와도 어긋나지 않음)
+  if(!P.local && P.lift != null) return P.lift >= 0 && G.lifts[P.lift] === l;
   if(P.gref === l) return true;
   return P.x + PW > l.x + 2 && P.x < l.x + l.w - 2 && Math.abs(P.y + PH - l.y) <= 4;
 }
@@ -813,6 +816,8 @@ function tick(dt){
     const ox = P.x, oy = P.y;
     if(Math.abs(P.tx - P.x) > 160 || Math.abs(P.ty - P.y) > 160){ P.x = P.tx; P.y = P.ty; }
     else { P.x += (P.tx - P.x) * k; P.y += (P.ty - P.y) * k; }
+    const rl = P.lift != null && P.lift >= 0 && G.lifts && G.lifts[P.lift];
+    if(rl && Math.abs(P.ty + PH - rl.y) < 40) P.y = rl.y - PH;      // 엘리베이터에 탄 친구는 내 화면 엘리베이터 위에 딱 붙여 그림
     P.dx = P.x - ox; P.dy = P.y - oy;
   });
   if(G.host){ stepBoxes(dt); calcGroups(); }
@@ -838,7 +843,8 @@ function send(){
   if(G.mode === 'solo') return;
   const P = G.players[MYID];
   if(P){
-    const s = `${G.run},${Math.round(P.x)},${Math.round(P.y)},${P.f},${P.dir},${P.anim}`;
+    const li = G.lifts && G.lifts.length ? G.lifts.findIndex(l => onLift(P, l)) : -1;
+    const s = `${G.run},${Math.round(P.x)},${Math.round(P.y)},${P.f},${P.dir},${P.anim}` + (G.lifts && G.lifts.length ? ',' + li : '');
     if(s !== G.lastPos && t - G.lastPosT > 80){ G.lastPos = s; G.lastPosT = t; B.sendPos(s); }
   }
   if(G.host){
