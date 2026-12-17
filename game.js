@@ -2116,6 +2116,15 @@ function drawMinis(){
   });
 }
 setInterval(drawMinis, 150);
+// 선생님: 지금 맵에서 몇 분째인지 · 5분 넘으면 카드가 깜빡여 '도움 필요?' 알려 줌
+function tickTimes(){
+  document.querySelectorAll('#teacher .tTime').forEach(el => {
+    const m = Math.floor((now() - +el.dataset.t0) / 60000), card = el.closest('.tCard');
+    el.textContent = `⏱ ${m < 1 ? '1분 안' : m + '분째'}`;
+    if(card) card.classList.toggle('tStuck', m >= 5);
+  });
+}
+setInterval(tickTimes, 5000);
 function studentUrl(){ return location.origin + location.pathname + '?room=' + TC.room; }
 function drawTeacher(){
   const I = TC.info; if(!I) return;
@@ -2150,7 +2159,7 @@ function drawTeacher(){
         <div class="tMem">${mem.map(m => `<span class="chip" style="--c:${COLORS[m.slot % COLORS.length].c}">${m.slot + 1} ${esc(m.n)}</span>`).join('') || '<span class="sub">아직 없음</span>'}</div>
         ${TC.mini && state === 'play' ? `<canvas class="tMini" data-k="${k}" width="${TC.big === k ? 720 : 300}" height="${TC.big === k ? 408 : 170}" title="누르면 크게·작게"></canvas>` : ''}
         <div class="tWhere">${where}</div>
-        <div class="tMeta">💥 ${st.deaths || 0}${st.key ? ' · 🔑' : ''}${st.open ? ` · 🚪 ${inN}/${mem.length}` : ''}</div>
+        <div class="tMeta">💥 ${st.deaths || 0}${st.key ? ' · 🔑' : ''}${st.open ? ` · 🚪 ${inN}/${mem.length}` : ''}${state === 'play' && !st.done && st.t0 ? ` · <span class="tTime" data-t0="${st.t0}"></span>` : ''}</div>
         ${state === 'play' && !st.done ? `<button class="mini" data-skip="${k}">⏭ 다음 맵</button> ${st.hu === st.stage ? '<span class="sub">💡 공략 열림</span>' : `<button class="mini" data-hint="${k}">💡 공략 열기</button>`}` : ''}
       </div>`;
     }).join('')}</div></div>`;
@@ -2179,7 +2188,7 @@ function drawTeacher(){
   on('#tHof', () => hofShow(true));
   on('#tMini', () => setMini(!TC.mini));
   $('#teacher').querySelectorAll('canvas.tMini').forEach(cv => cv.onclick = () => { TC.big = TC.big === +cv.dataset.k ? 0 : +cv.dataset.k; drawTeacher(); });
-  drawMinis();
+  drawMinis(); tickTimes();
   const hl = $('#tHintLive'); if(hl) hl.onchange = () => R(`rooms/${TC.room}/info/hint`).set(+hl.value);
 }
 async function teacherStart(){

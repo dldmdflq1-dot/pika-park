@@ -96,6 +96,10 @@ label input,label select{margin-top:6px}
 .tWhere{font-size:17px;font-weight:700}
 .tMini{display:block;width:100%;height:auto;margin:8px 0 6px;border-radius:10px;border:2px solid #1f2340;background:#bfe6ff;cursor:zoom-in}
 .tCard.tBig{grid-column:1/-1}
+.tCard.tStuck{animation:tStuck 1.6s ease-in-out infinite}
+.tCard.tStuck .tTime{color:#e5484d;font-weight:700}
+.tCard.tStuck .tTime::after{content:' · 도움 필요?'}
+@keyframes tStuck{50%{box-shadow:0 0 0 6px rgba(229,72,77,.45)}}
 .tCard.tBig .tMini{cursor:zoom-out;max-width:900px}
 .tMeta{color:var(--sub);margin-top:4px}
 .mini{margin-top:8px;border:2px solid #1f2340;border-radius:8px;background:#fff;padding:4px 10px}
@@ -173,8 +177,8 @@ h1.tl{margin:0 0 6px;text-align:center;line-height:0}h1.tl small{display:block;l
 <script src="levels_hard.js?v=rm16"></script>
 <script src="levels_top.js?v=rm16"></script>
 <script src="levels_hell.js?v=rm16"></script>
-<script src="levels_new.js?v=rm24"></script>
+<script src="levels_new.js?v=rm28"></script>
 <script src="character-motion.js?v=rm26"></script>
-<script src="game.js?v=rm27"></script>
+<script src="game.js?v=rm28"></script>
 </body>
 </html>
