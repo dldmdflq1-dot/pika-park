@@ -198,6 +198,7 @@ function loadStage(idx, run){
   if(!L) return;
   G.stage = idx; G.run = run;
   G.lv = parseLevel(L);
+  hofWatch(idx);
   G.boxes = G.lv.boxes.map((b, i) => ({i, x: b.x0, y: b.y0, w: b.w, h: b.h, need: b.need, col: b.col, ball: !!b.ball, vx: 0, vy: 0, dx: 0, dy: 0, tx: b.x0, ty: b.y0}));
   G.groups = {}; G.tog = {}; G.broken = {}; G.crT = {}; G.btnT = {}; G.beams = [];
   G.lifts = G.lv.lifts.map(l => Object.assign({}, l, {x: l.x0, y: l.y0, off: 0, dx: 0, dy: 0, n: 0}));
@@ -217,9 +218,11 @@ function loadStage(idx, run){
 // ───────── 받은 데이터 반영 ─────────
 function onSt(st){
   st = st || {};
-  const prevRun = G.run;
+  const prevRun = G.run, prevStage = G.stage;
   G.st = st;
   if(st.stage == null) return;
+  if(st.why === 'clear' && st.run > prevRun && prevStage !== st.stage && isTA(prevStage) && st.clr && st.clr[prevStage] != null) taCleared(prevStage, st.clr[prevStage], st.run);
+  else if(st.done && !G.done && isTA(G.stage) && st.clr && st.clr[G.stage] != null) taCleared(G.stage, st.clr[G.stage], 'done' + st.run);
   if(st.stage !== G.stage || st.run !== G.run){
     const died = st.stage === G.stage && st.run > prevRun && st.why === 'die';
     loadStage(st.stage, st.run);
@@ -253,6 +256,7 @@ function onPos(all){
     if(a[0] < G.run) return;                 // 지난 판 위치는 버림
     P.tx = a[1]; P.ty = a[2]; P.f = a[3] || 1; P.dir = a[4] || 0; P.anim = a[5] || 0; P.seen = performance.now();
     P.lift = a.length > 6 && isFinite(a[6]) ? a[6] : null;   // 친구가 자기 화면에서 올라탄 엘리베이터 번호(-1 = 없음)
+    P.rvx = a.length > 8 && isFinite(a[7]) ? a[7] : 0; P.rvy = a.length > 8 && isFinite(a[8]) ? a[8] : 0;   // 친구 속도(다음 위치가 올 때까지 예측해서 부드럽게)
   });
 }
 
@@ -338,6 +342,39 @@ function checkAllIn(){
     cur.key = null; cur.open = null; cur.in = null; cur.br = null;
     return cur;
   });
+}
+// ───────── 🏆 명예의 전당: 지옥 맵은 맵마다 타임어택, 가장 빨리 깬 3등까지 기록 (혼자 연습은 기록 안 함) ─────────
+const HOF = {};
+const isTA = i => !!(LV[i] && LV[i].diff === '지옥');
+const fmtT = ms => { const s = Math.max(0, ms) / 1000, m = Math.floor(s / 60); return `${m}:${(s - m*60).toFixed(1).padStart(4, '0')}`; };
+const hofList = v => (Array.isArray(v) ? v : v ? Object.values(v) : []).filter(e => e && e.ms > 0).sort((a, b) => a.ms - b.ms);
+function hofWatch(i){
+  if(G.mode === 'solo' || !isTA(i) || typeof firebase === 'undefined') return;
+  const id = LV[i].id; if(HOF._w === id) return;
+  try{ if(HOF._r) HOF._r.off(); HOF._w = id; HOF._r = R('hof/' + id); HOF._r.on('value', s => { HOF[id] = hofList(s.val()); }); }catch(e){ console.warn('hof', e); }
+}
+function taCleared(i, ms, key){
+  const id = LV[i].id, list = HOF[id] || [], rank = list.filter(e => e.ms <= ms).length + 1;
+  G.taMsg = {ms, rank: G.mode === 'solo' ? 0 : rank, best: list[0] ? list[0].ms : null, name: LV[i].name, T: 6};
+  if(G.mode === 'solo' || !G.host || rank > 3) return;
+  const rec = {ms: Math.round(ms), n: rankList().map(r => r.n).join('·').slice(0, 60), at: now(), k: `${G.room}-${G.team || 0}-${key}`};
+  try{ R('hof/' + id).transaction(cur => { const a = hofList(cur); if(a.some(e => e.k === rec.k)) return; a.push(rec); return a.sort((x, y) => x.ms - y.ms).slice(0, 3); }); }catch(e){ console.warn('hof', e); }
+}
+async function hofShow(teacher){
+  let box = $('#hofBox'); if(!box){ box = document.createElement('div'); box.id = 'hofBox'; document.body.appendChild(box); }
+  box.hidden = false; box.innerHTML = '<div class="hofCard"><h2>🏆 명예의 전당</h2><p class="sub">불러오는 중…</p></div>';
+  let all = {};
+  try{ all = (await R('hof').once('value')).val() || {}; }catch(e){}
+  const hell = LV.map((L, i) => [L, i]).filter(([L]) => L.diff === '지옥');
+  const medal = ['🥇', '🥈', '🥉'];
+  box.innerHTML = `<div class="hofCard"><button class="hofX" title="닫기">✕</button><h2>🏆 명예의 전당</h2>
+    <p class="sub">🔥 지옥 맵을 가장 빨리 깬 모둠 3등까지 (죽은 시간도 포함, 혼자 연습은 빼고)</p>
+    <div class="hofGrid">${hell.map(([L], j) => { const a = hofList(all[L.id]);
+      return `<div class="hofMap"><b>${j + 1}. ${esc(L.name)}</b>${a.length ? a.map((e, r) => `<div class="hofRow">${medal[r]} <span class="t">${fmtT(e.ms)}</span> <span class="n">${esc(e.n || '')}</span></div>`).join('') : '<div class="hofRow none">아직 기록 없음</div>'}
+        ${teacher && a.length ? `<button class="mini" data-hofdel="${L.id}">기록 지우기</button>` : ''}</div>`; }).join('')}</div></div>`;
+  box.querySelector('.hofX').onclick = () => { box.hidden = true; };
+  box.onclick = e => { if(e.target === box) box.hidden = true; };
+  box.querySelectorAll('[data-hofdel]').forEach(b => b.onclick = async () => { if(!confirm('이 맵의 기록을 모두 지울까요? 되돌릴 수 없어요.')) return; await R('hof/' + b.dataset.hofdel).remove(); hofShow(teacher); });
 }
 function nextStage(i, d){
   const c = course(d);
@@ -824,12 +861,16 @@ function tick(dt){
   G.tipT = Math.max(0, G.tipT - dt);
   G.flash = Math.max(0, G.flash - dt);
   G.hellT = Math.max(0, (G.hellT || 0) - dt);
+  if(G.taMsg) G.taMsg.T -= dt;
   const k = Math.min(1, dt * 14);
   Object.values(G.players).forEach(P => {
     if(P.local) return;
     const ox = P.x, oy = P.y;
+    // 위치는 0.08초마다 오므로 그 사이는 속도로 앞으로 예측(최대 0.12초) → 뚝뚝 끊기지 않게
+    const age = Math.min(0.12, Math.max(0, (performance.now() - (P.seen || 0)) / 1000));
+    const ex = P.tx + (P.rvx || 0) * age, ey = P.ty + (P.anim === 2 ? (P.rvy || 0) * age + 0.5 * GRAV * age * age * (P.rvy < MAXF ? 1 : 0) : 0);
     if(Math.abs(P.tx - P.x) > 160 || Math.abs(P.ty - P.y) > 160){ P.x = P.tx; P.y = P.ty; }
-    else { P.x += (P.tx - P.x) * k; P.y += (P.ty - P.y) * k; }
+    else { const k2 = Math.min(1, dt * 18); P.x += (ex - P.x) * k2; P.y += (ey - P.y) * k2; }
     const rl = P.lift != null && P.lift >= 0 && G.lifts && G.lifts[P.lift];
     if(rl && Math.abs(P.ty + PH - rl.y) < 40) P.y = rl.y - PH;      // 엘리베이터에 탄 친구는 내 화면 엘리베이터 위에 딱 붙여 그림
     P.dx = P.x - ox; P.dy = P.y - oy;
@@ -858,7 +899,7 @@ function send(){
   const P = G.players[MYID];
   if(P){
     const li = G.lifts && G.lifts.length ? G.lifts.findIndex(l => onLift(P, l)) : -1;
-    const s = `${G.run},${Math.round(P.x)},${Math.round(P.y)},${P.f},${P.dir},${P.anim}` + (G.lifts && G.lifts.length ? ',' + li : '');
+    const s = `${G.run},${Math.round(P.x)},${Math.round(P.y)},${P.f},${P.dir},${P.anim},${li},${Math.round(P.vx / 5) * 5},${Math.round(P.vy / 5) * 5}`;
     if(s !== G.lastPos && t - G.lastPosT > 80){ G.lastPos = s; G.lastPosT = t; B.sendPos(s); }
   }
   if(G.host){
@@ -1344,6 +1385,24 @@ function render(t){
     g.fillStyle = '#fff'; g.fillText(lv.def.tip, VW/2, 67);
     g.globalAlpha = 1;
   }
+  if(isTA(G.stage) && !G.done && G.st.t0){
+    const ms = now() - G.st.t0, best = (HOF[lv.def.id] || [])[0];
+    const txt = `⏱ ${fmtT(ms)}` + (best ? `   🏆 1등 ${fmtT(best.ms)}` : G.mode === 'solo' ? '   (연습은 기록 안 됨)' : '   🏆 첫 기록에 도전!');
+    g.font = 'bold 17px Galmuri, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const w = g.measureText(txt).width + 30;
+    g.fillStyle = 'rgba(40,0,10,.72)'; roundRect(g, VW/2 - w/2, 8, w, 32, 12); g.fill();
+    g.fillStyle = best && ms > best.ms ? '#ffb4a2' : '#fff'; g.fillText(txt, VW/2, 25);
+  }
+  if(G.taMsg && G.taMsg.T > 0){
+    const m = G.taMsg; g.globalAlpha = Math.min(1, m.T);
+    g.fillStyle = 'rgba(40,0,10,.8)'; g.fillRect(0, VH/2 - 150, VW, 110);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#ffd23f'; g.font = 'bold 36px Galmuri, sans-serif';
+    g.fillText(`⏱ ${fmtT(m.ms)}` + (m.rank && m.rank <= 3 ? `  ${['🥇', '🥈', '🥉'][m.rank - 1]} ${m.rank}등!` : ''), VW/2, VH/2 - 112);
+    g.fillStyle = '#fff'; g.font = 'bold 17px Galmuri, sans-serif';
+    g.fillText(!m.rank ? '혼자 연습은 명예의 전당에 안 올라가요' : m.rank <= 3 ? `'${m.name}' 명예의 전당에 올랐어요!` : `1등 기록 ${fmtT(m.best)} · 다음엔 더 빨리!`, VW/2, VH/2 - 70);
+    g.globalAlpha = 1;
+  }
   if(G.hellT > 0){
     g.globalAlpha = Math.min(1, G.hellT);
     g.fillStyle = 'rgba(40,0,10,.75)'; g.fillRect(0, VH/2 - 70, VW, 140);
@@ -1686,10 +1745,11 @@ function homeClass(){
       <button class="go" id="btnFind">들어가기</button>
       <div id="teamPick"></div>
       <p class="msg" id="msg"></p>
-      <p class="foot"><a href="?teacher">📺 모둠 방 만들기 (선생님)</a></p>
+      <p class="foot"><a href="#" id="hofBtn">🏆 명예의 전당</a> · <a href="?teacher">📺 모둠 방 만들기 (선생님)</a></p>
     </div>`;
   bindChars();
   $('#btnFind').onclick = findRoom;
+  $('#hofBtn').onclick = e => { e.preventDefault(); hofShow(false); };
 }
 async function findRoom(){
   const code = ($('#inRoom').value || '').trim().toUpperCase(), name = nameVal();
@@ -1873,9 +1933,10 @@ function homePlay(){
       <button class="go" id="btnSoloStart" disabled>시작</button>
       <p class="sub tiny">Tab(휴대폰은 🔄)으로 조종할 찌릿이를 바꾸고, G(휴대폰은 👥)를 누르면 모두 같이 움직여요</p>
       </div>
-      <p class="foot"><a href="./">모둠 방 들어가기</a></p>
+      <p class="foot"><a href="#" id="hofBtn">🏆 명예의 전당</a> · <a href="./">모둠 방 들어가기</a></p>
       <p class="msg" id="msg"></p>
     </div>`;
+  $('#hofBtn').onclick = e => { e.preventDefault(); hofShow(false); };
   let n = 0;
   const pick = SOLO_CHARS;
   const draw = () => {
@@ -1953,10 +2014,12 @@ function teacherHome(){
     <button class="go" id="tMake">방 만들기</button>
     ${last ? `<button class="go ghost" id="tLast">지난 방 ${esc(last)} 다시 열기</button>` : ''}
     <button class="go ghost" id="tClean">🧹 지난 수업 데이터 지우기</button>
+    <button class="go ghost" id="tHof">🏆 명예의 전당 (기록 지우기)</button>
     <p class="msg" id="msg"></p></div>`;
   $('#tMake').onclick = teacherMake;
   if(last) $('#tLast').onclick = () => teacherOpen(last);
   $('#tClean').onclick = cleanRooms;
+  $('#tHof').onclick = () => hofShow(true);
 }
 async function teacherMake(){
   const teams = +$('#tTeams').value, crs = $('#tCourse').value, hint = +$('#tHint').value;
@@ -2069,6 +2132,8 @@ function drawTeacher(){
         ${state === 'play' ? `<button class="go ${I.pause ? '' : 'ghost'}" id="tPause">${I.pause ? '▶ 다시 시작' : '⏸ 잠깐 멈춤'}</button><button class="go ghost" id="tEnd">⏹ 끝내기</button>` : ''}
         ${state === 'end' ? '<button class="go ghost" id="tBack">↩ 다시 진행</button>' : ''}
         ${state === 'play' ? '<button class="go ghost" id="tHintAll">💡 모두 공략 열기</button>' : ''}
+        ${state === 'play' ? '<button class="go ghost" id="tSkipAll">⏭ 모두 다음 맵</button>' : ''}
+        <button class="go ghost" id="tHof">🏆 명예의 전당</button>
         ${state === 'play' ? `<button class="go ${TC.mini ? '' : 'ghost'}" id="tMini">👀 모둠 화면 ${TC.mini ? '끄기' : '보기'}</button>` : ''}
         <select id="tHintLive" title="공략이 저절로 열리는 때">${HINT_OPTS.map(([v, t]) => `<option value="${v}"${v === (I.hint == null ? 0 : I.hint) ? ' selected' : ''}>💡 ${t}</option>`).join('')}</select>
         <button class="go ghost" id="tNew">🆕 새 방</button>
@@ -2110,6 +2175,8 @@ function drawTeacher(){
   $('#teacher').querySelectorAll('[data-skip]').forEach(b => b.onclick = () => teacherSkip(+b.dataset.skip));
   $('#teacher').querySelectorAll('[data-hint]').forEach(b => b.onclick = () => teacherHint(+b.dataset.hint));
   on('#tHintAll', () => { for(let k = 1; k <= I.teams; k++) teacherHint(k); });
+  on('#tSkipAll', () => { if(confirm('모든 모둠을 다음 맵으로 넘길까요?')) for(let k = 1; k <= I.teams; k++) if(!(TC.t[k] && TC.t[k].st && TC.t[k].st.done)) teacherSkip(k); });
+  on('#tHof', () => hofShow(true));
   on('#tMini', () => setMini(!TC.mini));
   $('#teacher').querySelectorAll('canvas.tMini').forEach(cv => cv.onclick = () => { TC.big = TC.big === +cv.dataset.k ? 0 : +cv.dataset.k; drawTeacher(); });
   drawMinis();
