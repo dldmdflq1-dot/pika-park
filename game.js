@@ -112,6 +112,7 @@ function parseLevel(L){
       const d = (L.legend || {})[c];
       if(d && d.t === 'btn') lv.btns.push({ch: c, x: x*T + 3, y: y*T + T - 7, w: T - 6, h: 7, g: d.g, n: d.n, who: d.who, hold: d.hold, trap: !!d.trap});
       else if(d && d.t === 'only'){ k = 11; lv.whoAt[y*W + x] = d.who || 0; }
+      else if(d && d.t === 'nokey'){ k = 15; (lv.nokey || (lv.nokey = [])).push(y*W + x); }   // 열쇠 든 친구만 못 지나가는 벽
       else if(d && d.t === 'see'){ k = d.k === '^' ? 13 : 12; lv.whoAt[y*W + x] = d.who || 0; }
       else if(d && d.t === 'note') lv.notes.push({x, y, who: d.who || 0, text: d.text || ''});
       else if(d && d.t === 'sign') lv.notes.push({x, y, who: 'all', text: d.text || ''});
@@ -380,7 +381,8 @@ function tileSolid(tx, ty, forBox, P){
   if(k === 4) return !G.jc.open;
   if(k === 12 || k === 14) return true;
   if(k === 13) return !!forBox;
-  if(k === 11) return forBox || !P || whoId(lv.whoAt[ty*lv.W + tx]) !== P.id;   // 번호 전용 벽: 그 번호 친구만 지나감
+  if(k === 11) return forBox || !P || whoId(lv.whoAt[ty*lv.W + tx]) !== P.id;
+  if(k === 15) return forBox || !P || (G.st.key === P.id && !G.st.open);   // 🔑 벽: 열쇠 든 친구만 막힘   // 번호 전용 벽: 그 번호 친구만 지나감
   return false;
 }
 function solidsFor(o, isBox){
@@ -463,9 +465,18 @@ function touching(A, B){              // 몸 사이가 10px 이하 (옆·위아�
   const dy = Math.max(0, Math.max(A.y, B.y) - Math.min(A.y + PH, B.y + PH));
   return dx <= 10 && dy <= 10;
 }
-function passKey(P, inp){              // 무거운 열쇠: 든 친구가 ↓ 를 누르면 붙어 있는 친구에게 넘김
-  if(!heavyHolder(P)) return;
-  const near = Object.values(G.players).find(Q => Q !== P && !Q.inDoor && touching(P, Q));
+function nearWall(P){                 // 🔑 벽 바로 옆에 서 있나
+  const lv = G.lv; if(!lv.nokey) return false;
+  const ty = Math.floor((P.y + PH/2) / T);
+  return [Math.floor((P.x - 4) / T), Math.floor((P.x + PW + 4) / T)].some(tx => lv.kind[ty*lv.W + tx] === 15);
+}
+function passKey(P, inp){              // 무거운 열쇠·🔑 벽 맵: 든 친구가 ↓ 를 누르면 붙어 있는 친구에게 넘김
+  if(!G.lv || G.st.key !== P.id || G.st.open || !(G.lv.def.heavyKey || G.lv.nokey)) return;
+  const wall = nearWall(P);
+  if(wall && !P.nkHint){ P.nkHint = true; if(P.local) toast('🔑 열쇠를 들고는 이 벽을 못 지나가요! 벽 너머 친구에게 ↓ 로 건네줘요'); }
+  // 🔑 벽 너머(한 칸 떨어진) 친구에게도 건넬 수 있음
+  const across = Q => wall && Math.abs((P.y + PH) - (Q.y + PH)) <= 10 && Math.max(0, Math.max(P.x, Q.x) - Math.min(P.x + PW, Q.x + PW)) <= T + 10;
+  const near = Object.values(G.players).find(Q => Q !== P && !Q.inDoor && (touching(P, Q) || across(Q)));
   if(near && !P.passHint && G.st.kt && now() - G.st.kt > 20000){ P.passHint = true; if(P.local) toast('🤔 친구한테 딱 붙어서 ↓ 를 눌러 볼까?'); }   // 20초 동안 못 찾으면 살짝 알려 줌
   if(!near) P.passHint = false;
   if(!inp.down || !near || performance.now() - (G.passT || 0) < 700) return;
@@ -1367,6 +1378,15 @@ function drawNew(g, t){                   // 새 장치 그리기
       g.font = '11px sans-serif'; g.textAlign = 'center'; g.fillText('👁', px + T/2, py + (k === 12 ? 12 : 8));
     }
   }
+  // 🔑 벽: 열쇠 든 친구만 못 지나감 (든 친구 화면에선 빨갛게)
+  (lv.nokey || []).forEach(i => {
+    const x = i % lv.W, y = Math.floor(i / lv.W), px = x*T, py = y*T, mine = G.st.key && G.st.key === me && !G.st.open;
+    g.globalAlpha = mine ? 0.85 : 0.45;
+    g.fillStyle = mine ? '#e5484d' : '#ffb347'; g.fillRect(px + 8, py, T - 16, T);
+    g.fillStyle = 'rgba(255,255,255,.6)'; g.fillRect(px + 12, py, 3, T);
+    g.globalAlpha = 1;
+    if(y % 3 === 1){ g.font = '16px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🔑', px + T/2, py + T/2); g.strokeStyle = '#e5484d'; g.lineWidth = 3; g.beginPath(); g.moveTo(px + 6, py + 6); g.lineTo(px + T - 6, py + T - 6); g.stroke(); }
+  });
   // 나만 보이는 쪽지
   lv.notes.forEach(n => {
     const all = n.who === 'all';
@@ -1991,6 +2011,7 @@ function miniLevel(stage){
     else if(k === 6){ g.fillStyle = '#d9b27a'; g.fillRect(px, py, S, S/2); }
     else if(k === 7 || k === 8){ g.fillStyle = '#555c66'; g.fillRect(px, py, S, S); }
     else if(k === 11){ g.fillStyle = 'rgba(166,108,255,.75)'; g.fillRect(px, py, S, S); }
+    else if(k === 15){ g.fillStyle = 'rgba(255,150,60,.6)'; g.fillRect(px + 3, py, S - 6, S); }
     else if(k === 3 || k === 4 || k === 12){ g.fillStyle = 'rgba(233,180,76,.55)'; g.fillRect(px, py, S, S); }
     else if(k === 14){ g.fillStyle = '#e5484d'; g.fillRect(px + 2, py + 2, S - 4, S - 4); }
   }
