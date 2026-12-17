@@ -1315,7 +1315,8 @@ function render(t){
     if(ls.s === 'R'){ g.fillStyle = 'rgba(239,68,68,.18)'; g.fillRect(0, 0, VW, VH); g.fillStyle = '#fff'; g.font = 'bold 26px Galmuri, sans-serif'; g.textAlign = 'center'; g.fillText('멈춰!', VW/2, 120); }
   }
   // 안내 띠
-  if(G.tipT > 0 && lv.def.tip){
+  // 맵 시작 안내 글자: 실패하며 알아 가도록 프롤로그와 꼭 필요한 맵(keepTip)만 보여 줌
+  if(G.tipT > 0 && lv.def.tip && (lv.def.diff === '프롤로그' || lv.def.keepTip)){
     g.globalAlpha = Math.min(1, G.tipT);
     g.font = 'bold 16px Galmuri, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     const w = Math.min(VW - 40, g.measureText(lv.def.tip).width + 40);
