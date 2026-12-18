@@ -156,7 +156,7 @@ const G = {
   host: false, paused: false, done: false,
   camX: 0, camY: 0, zoom: 1, flash: 0, tipT: 0, deadLock: 0,
   keyTry: 0, doorTry: 0, inTry: 0,
-  lastPos: '', lastPosT: 0, lastW: '', lastWT: 0
+  lastPos: '', lastPosT: 0, lastW: '', lastWT: 0, posBusy: 0, wBusy: 0, ping: 0
 };
 
 function rankList(){       // 접속 중인 팀원(자리 번호 순)
@@ -254,7 +254,10 @@ function onPos(all){
     if(!P || P.local) return;
     const a = String(all[id]).split(',').map(Number);
     if(a[0] < G.run) return;                 // 지난 판 위치는 버림
-    P.tx = a[1]; P.ty = a[2]; P.f = a[3] || 1; P.dir = a[4] || 0; P.anim = a[5] || 0; P.seen = performance.now();
+    P.tx = a[1]; P.ty = a[2]; P.f = a[3] || 1; P.dir = a[4] || 0; P.anim = a[5] || 0;
+    let late = 0;                            // 이 위치가 보내진 지 몇 ms 지났나(서버 시계 기준, 0~250)
+    if(a.length > 9 && isFinite(a[9])){ late = ((now() % 1e6) - a[9] + 1e6) % 1e6; if(late > 5e5) late = 0; late = Math.min(250, late); }
+    P.seen = performance.now() - late;
     P.lift = a.length > 6 && isFinite(a[6]) ? a[6] : null;   // 친구가 자기 화면에서 올라탄 엘리베이터 번호(-1 = 없음)
     P.rvx = a.length > 8 && isFinite(a[7]) ? a[7] : 0; P.rvy = a.length > 8 && isFinite(a[8]) ? a[8] : 0;   // 친구 속도(다음 위치가 올 때까지 예측해서 부드럽게)
   });
@@ -867,7 +870,7 @@ function tick(dt){
     if(P.local) return;
     const ox = P.x, oy = P.y;
     // 위치는 0.08초마다 오므로 그 사이는 속도로 앞으로 예측(최대 0.12초) → 뚝뚝 끊기지 않게
-    const age = Math.min(0.12, Math.max(0, (performance.now() - (P.seen || 0)) / 1000));
+    const age = Math.min(0.25, Math.max(0, (performance.now() - (P.seen || 0)) / 1000));
     const ex = P.tx + (P.rvx || 0) * age, ey = P.ty + (P.anim === 2 ? (P.rvy || 0) * age + 0.5 * GRAV * age * age * (P.rvy < MAXF ? 1 : 0) : 0);
     if(Math.abs(P.tx - P.x) > 160 || Math.abs(P.ty - P.y) > 160){ P.x = P.tx; P.y = P.ty; }
     else { const k2 = Math.min(1, dt * 18); P.x += (ex - P.x) * k2; P.y += (ey - P.y) * k2; }
@@ -900,12 +903,23 @@ function send(){
   if(P){
     const li = G.lifts && G.lifts.length ? G.lifts.findIndex(l => onLift(P, l)) : -1;
     const s = `${G.run},${Math.round(P.x)},${Math.round(P.y)},${P.f},${P.dir},${P.anim},${li},${Math.round(P.vx / 5) * 5},${Math.round(P.vy / 5) * 5}`;
-    if(s !== G.lastPos && t - G.lastPosT > 80){ G.lastPos = s; G.lastPosT = t; B.sendPos(s); }
+    // 와이파이가 느릴 때 위치가 줄줄이 쌓이지 않게: 앞에 보낸 게 서버에 닿은 뒤에만 새 위치를 보냄(가장 최신 것만)
+    // 끝에 보낸 시각(서버 시계)을 붙여, 받는 쪽이 '얼마나 지난 위치인지' 알고 그만큼 앞으로 예측
+    if(s !== G.lastPos && t - G.lastPosT > 66 && (!G.posBusy || t - G.posBusy > 1500)){
+      G.lastPos = s; G.lastPosT = t; G.posBusy = t;
+      const p = B.sendPos(s + ',' + (now() % 1e6));
+      if(p && p.then) p.then(() => { const rt = performance.now() - t; G.ping = G.ping ? G.ping * .8 + rt * .2 : rt; if(G.posBusy === t) G.posBusy = 0; }, () => { G.posBusy = 0; });
+      else G.posBusy = 0;
+    }
   }
   if(G.host){
     const w = {r: G.run, b: G.boxes.map(b => Math.round(b.x) + ',' + Math.round(b.y)).join(','), g: Object.keys(G.groups).join(','), t: Object.keys(G.tog).join(',')};
     const j = JSON.stringify(w);
-    if(j !== G.lastW && t - G.lastWT > 100){ G.lastW = j; G.lastWT = t; B.sendWorld(w); }
+    if(j !== G.lastW && t - G.lastWT > 100 && (!G.wBusy || t - G.wBusy > 1500)){
+      G.lastW = j; G.lastWT = t; G.wBusy = t;
+      const p = B.sendWorld(w);
+      if(p && p.then) p.then(() => { if(G.wBusy === t) G.wBusy = 0; }, () => { G.wBusy = 0; }); else G.wBusy = 0;
+    }
   }
 }
 
@@ -1402,6 +1416,12 @@ function render(t){
     g.fillStyle = '#fff'; g.font = 'bold 17px Galmuri, sans-serif';
     g.fillText(!m.rank ? '혼자 연습은 명예의 전당에 안 올라가요' : m.rank <= 3 ? `'${m.name}' 명예의 전당에 올랐어요!` : `1등 기록 ${fmtT(m.best)} · 다음엔 더 빨리!`, VW/2, VH/2 - 70);
     g.globalAlpha = 1;
+  }
+  if(G.mode !== 'solo' && G.ping){                 // 📶 인터넷 빠르기(위치가 서버에 닿기까지 걸린 시간)
+    const pg = Math.round(G.ping), col = pg < 200 ? '#2fbf71' : pg < 500 ? '#ffb020' : '#e5484d';
+    g.font = 'bold 13px Galmuri, sans-serif'; g.textAlign = 'right'; g.textBaseline = 'top';
+    g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(VW - 92, VH - 24, 86, 20);
+    g.fillStyle = col; g.fillText('📶 ' + pg + 'ms', VW - 10, VH - 21);
   }
   if(G.hellT > 0){
     g.globalAlpha = Math.min(1, G.hellT);

@@ -318,7 +318,7 @@ const MOTION_NEW=['c1_mega','c1_mega_jump','c9_run','c9_run2'];
 const MEGA_MS=10000;            // 메가진화 유지 시간
 let megaNow=false;
 const extraImgs={},extraRaster={};
-function loadExtras(){for(const k of ['c9_spin','c3_follow','c3_meteor']){const im=new Image();extraImgs[k]=im;im.src='characters/motion/'+k+'.png?v=rm19';}}
+function loadExtras(){for(const k of ['c9_spin','c3_follow','c3_meteor']){const im=new Image();extraImgs[k]=im;im.onload=()=>{if(k==='c3_meteor')extra(k,160);};im.src='characters/motion/'+k+'.png?v=rm19';}}
 function extra(k,size){const im=extraImgs[k];if(!im||!im.complete||!im.naturalWidth)return null;if(!size)return im;const key=k+size;if(!extraRaster[key]){const c=document.createElement('canvas');c.width=c.height=size;const x=c.getContext('2d');x.imageSmoothingEnabled=true;x.drawImage(im,0,0,size,size);extraRaster[key]=c;}return extraRaster[key];}
 const spinArt=()=>extra('c9_spin',128);
 function isMega(P,m,t){if(P.char!==1||!m||m.megaAt==null)return false;const e=t-m.megaAt;if(e<0||e>=MEGA_MS)return false;if(e>MEGA_MS-900)return Math.floor(e/110)%2===0;   // 끝날 때 깜빡깜빡
@@ -336,7 +336,7 @@ function evoBack(g,x,y,e,t){if(e>1.1)return;const q=e/1.1,a=1-q;glow(g,x,y-24,(7
 function followFinger(g,m,k,x,y,t){const want=k==='walk'?1:0;m.fa=(m.fa||0)+(want-(m.fa||0))*.15;if(m.fa<.03)return;const im=extra('c3_follow',64);if(!im)return;const sz=28*(.7+.3*m.fa);g.save();g.globalAlpha*=m.fa;g.translate(x,y-88+Math.sin(t/170)*2.5);g.rotate(Math.sin(t/260)*.14);g.drawImage(im,-sz/2,-sz/2,sz,sz);g.restore();}
 // 파치리스: 용성군 (아주 큰 유성 하나 + 작은 유성 둘)
 const meteors=[],FALL=.7,BOOM=1.0;
-function dropMeteor(x,y,f,t){meteors.push({x:x+f*70,y,f,t0:t,s:1},{x:x+f*150,y,f,t0:t+200,s:.45},{x:x-f*10,y,f,t0:t+360,s:.38});while(meteors.length>12)meteors.shift();}
+function dropMeteor(x,y,f,t){meteors.push({x:x+f*60,y,f,t0:t,s:.6},{x:x+f*120,y,f,t0:t+200,s:.3},{x:x-f*10,y,f,t0:t+360,s:.25});while(meteors.length>12)meteors.shift();}
 let pglowImg=null;
 function pglow(g,x,y,r,a){if(a<=.01||r<=1)return;if(!pglowImg){pglowImg=document.createElement('canvas');pglowImg.width=pglowImg.height=96;const c=pglowImg.getContext('2d'),gr=c.createRadialGradient(48,48,0,48,48,48);gr.addColorStop(0,'rgba(255,236,200,.95)');gr.addColorStop(.3,'rgba(255,140,60,.6)');gr.addColorStop(.65,'rgba(150,70,200,.35)');gr.addColorStop(1,'rgba(120,40,180,0)');c.fillStyle=gr;c.fillRect(0,0,96,96);}const al=g.globalAlpha;g.globalAlpha=al*Math.min(1,a);g.drawImage(pglowImg,x-r,y-r,2*r,2*r);g.globalAlpha=al;}
 function drawMeteor(g,M,e){
@@ -344,7 +344,7 @@ function drawMeteor(g,M,e){
   if(e<FALL){const q=e/FALL,qq=q*q,cx=M.x-f*D*(1-qq),cy=M.y-18*s-D*(1-qq);
     g.save();g.globalAlpha=.2+.35*q;g.fillStyle='#2a0f3d';g.beginPath();g.ellipse(M.x,M.y-1,(12+40*q)*s,(3+8*q)*s,0,0,TAU);g.fill();g.restore();
     pglow(g,cx,cy,90*s,.7);
-    const im=extra('c3_meteor');if(im){const W=320*s;g.save();g.translate(cx,cy);g.scale(f,1);g.drawImage(im,-W*.72,-W*.75,W,W);g.restore();}
+    const im=extra('c3_meteor',160);if(im){const W=320*s;g.save();g.translate(cx,cy);g.scale(f,1);g.drawImage(im,-W*.72,-W*.75,W,W);g.restore();}
     return;}
   const q=(e-FALL)/BOOM,a=1-q;if(q>=1)return;
   pglow(g,M.x,M.y-20*s,(80+120*q)*s,a);
@@ -352,10 +352,10 @@ function drawMeteor(g,M,e){
   g.globalAlpha=a;g.strokeStyle='#7b3fc4';g.beginPath();g.ellipse(M.x,M.y-2,(20+150*q)*s,(6+34*q)*s,0,0,TAU);g.stroke();
   g.lineWidth=3*s+1;g.strokeStyle='#ff9a3c';g.beginPath();g.ellipse(M.x,M.y-2,(14+110*q)*s,(4+24*q)*s,0,0,TAU);g.stroke();
   // 튀는 바위 조각
-  const n=LOD>0?12:6;for(let i=0;i<n;i++){const an=-Math.PI*(.12+.76*hash(i*3.1+M.t0)),v=(170+170*hash(i*7.3+M.t0))*s,tt=e-FALL,px=M.x+Math.cos(an)*v*tt,py=M.y-6+Math.sin(an)*v*tt+520*tt*tt,r=(3+4*hash(i*1.7))*s+1.5;
+  const n=LOD>0?8:4;for(let i=0;i<n;i++){const an=-Math.PI*(.12+.76*hash(i*3.1+M.t0)),v=(170+170*hash(i*7.3+M.t0))*s,tt=e-FALL,px=M.x+Math.cos(an)*v*tt,py=M.y-6+Math.sin(an)*v*tt+520*tt*tt,r=(3+4*hash(i*1.7))*s+1.5;
     g.globalAlpha=Math.min(1,a*1.6);g.fillStyle=i%3?'#6b3aa8':'#ff8a3d';g.strokeStyle='#1b0d2b';g.lineWidth=1.5;g.beginPath();g.arc(px,py,r,0,TAU);g.fill();g.stroke();}
   // 연기
-  for(let i=0;i<5;i++){const px=M.x+(i-2)*22*s*(.6+q),py=M.y-10*s-40*q*s*(1+hash(i)),r=(14+22*q)*s*(.7+.5*hash(i*5.5));g.globalAlpha=a*.45;g.fillStyle=i%2?'#b9a6d6':'#d8cfe8';g.beginPath();g.arc(px,py,r,0,TAU);g.fill();}
+  for(let i=0;i<3;i++){const px=M.x+(i-1)*22*s*(.6+q),py=M.y-10*s-40*q*s*(1+hash(i)),r=(14+22*q)*s*(.7+.5*hash(i*5.5));g.globalAlpha=a*.45;g.fillStyle=i%2?'#b9a6d6':'#d8cfe8';g.beginPath();g.arc(px,py,r,0,TAU);g.fill();}
   g.restore();
 }
 function top(g,t){if(disabled||!meteors.length)return;try{for(let i=meteors.length-1;i>=0;i--){const M=meteors[i],e=(t-M.t0)/1000;if(e>FALL+BOOM){meteors.splice(i,1);continue;}}for(const M of meteors){const e=(t-M.t0)/1000;if(e>=0)drawMeteor(g,M,e);}}catch(e){console.warn('meteor fx',e);}}
