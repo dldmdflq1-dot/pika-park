@@ -2093,7 +2093,7 @@ function teacherHome(){
   $('#teacher').innerHTML = `<div class="card">
     <h1 class="tl"><img class="titleLogo" src="logo.png?v=mascot2" alt="피카파크"><small>선생님</small></h1>
     <label>모둠 수<select id="tTeams">${[2,3,4,5,6,7,8,9,10].map(n => `<option${n === 6 ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
-    <label>코스<select id="tCourse"><option value="본편">본편 30단계: 프롤로그 → ${LV.filter(L => L.diff === '본편').length}단계 → 🔥지옥 ${LV.filter(L => L.diff === '지옥').length}맵</option><option value="본편20">본편 20단계 (40~60분)</option><option value="본편10">본편 10단계 (짧게 20~30분)</option><option value="지옥">🔥 지옥만 (${LV.filter(L => L.diff === '지옥').length}맵)</option><option value="연습">예전 쉬운 맵 (${LV.filter(L => L.diff === '연습').length}맵)</option><option value="all">전체 (${LV.length}맵)</option></select></label>
+    <label>코스<select id="tCourse"><option value="본편">본편 ${LV.filter(L => L.diff === '본편').length}단계 → 🔥지옥 ${LV.filter(L => L.diff === '지옥').length}맵</option><option value="본편20">본편 20단계 → 🔥지옥 ${LV.filter(L => L.diff === '지옥').length}맵 (본편 40~60분)</option><option value="본편10">본편 10단계 → 🔥지옥 ${LV.filter(L => L.diff === '지옥').length}맵 (본편 20~30분)</option><option value="지옥">🔥 지옥만 (${LV.filter(L => L.diff === '지옥').length}맵)</option><option value="연습">예전 쉬운 맵 (${LV.filter(L => L.diff === '연습').length}맵)</option><option value="all">전체 (${LV.length}맵)</option></select></label>
     <label>공략 보기<select id="tHint">${HINT_OPTS.map(([v, t]) => `<option value="${v}"${v === 120 ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
     <p class="sub">수업 중에도 선생님 화면의 💡 버튼으로 언제든 공략을 열어 줄 수 있어요.</p>
     <button class="go" id="tMake">방 만들기</button>
