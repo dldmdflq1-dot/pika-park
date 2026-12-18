@@ -690,8 +690,9 @@ function stepMovers(snap){
 }
 function lightState(){
   const L = G.lv.def.light; if(!L) return null;
-  const c = L.g + L.y + L.r, m = stageTime() % c;
-  return m < L.g ? {s: 'G', left: L.g - m} : m < L.g + L.y ? {s: 'Y', left: L.g + L.y - m} : {s: 'R', left: c - m, inR: m - L.g - L.y};
+  const g = Math.max(7, L.g);              // 2026-12-18: 초록불은 적어도 7초(아이들이 너무 짧다고 함)
+  const c = g + L.y + L.r, m = stageTime() % c;
+  return m < g ? {s: 'G', left: g - m} : m < g + L.y ? {s: 'Y', left: g + L.y - m} : {s: 'R', left: c - m, inR: m - g - L.y};
 }
 function ropeStep(P){                // 밧줄: 친구와 정해진 거리보다 멀어지지 않게
   const L = G.lv.def.rope * T;
@@ -1440,14 +1441,20 @@ function render(t){
   });
   if(lv.def.dark) drawDark(g, Z, sorted);
   const ls = lightState();
-  if(ls){
-    const x = VW - 130, y = 12;
-    g.fillStyle = 'rgba(20,20,30,.9)'; roundRect(g, x, y, 118, 40, 12); g.fill();
+  if(ls){                                   // 신호등: 가운데 위에 크게 + 남은 초
+    const W = 290, H = 66, x = VW/2 - W/2, y = isTA(G.stage) && !G.done ? 46 : 8;
+    const col = {G: '#22c55e', Y: '#facc15', R: '#ef4444'}[ls.s];
+    g.fillStyle = 'rgba(20,20,30,.92)'; roundRect(g, x, y, W, H, 18); g.fill();
+    g.lineWidth = 4; g.strokeStyle = col; roundRect(g, x, y, W, H, 18); g.stroke();
     [['G', '#22c55e'], ['Y', '#facc15'], ['R', '#ef4444']].forEach(([k, c], i) => {
-      g.fillStyle = ls.s === k ? c : '#3f3f46';
-      g.beginPath(); g.arc(x + 22 + i*37, y + 20, 13, 0, Math.PI*2); g.fill();
+      const cx = x + 38 + i*58, on = ls.s === k;
+      if(on){ g.fillStyle = c; g.globalAlpha = .35; g.beginPath(); g.arc(cx, y + H/2, 30, 0, Math.PI*2); g.fill(); g.globalAlpha = 1; }
+      g.fillStyle = on ? c : '#3f3f46';
+      g.beginPath(); g.arc(cx, y + H/2, 23, 0, Math.PI*2); g.fill();
     });
-    if(ls.s === 'R'){ g.fillStyle = 'rgba(239,68,68,.18)'; g.fillRect(0, 0, VW, VH); g.fillStyle = '#fff'; g.font = 'bold 26px Galmuri, sans-serif'; g.textAlign = 'center'; g.fillText('멈춰!', VW/2, 120); }
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = col; g.font = 'bold 26px Galmuri, sans-serif';
+    g.fillText(ls.s === 'R' ? '멈춰!' : Math.ceil(ls.left) + '초', x + W - 52, y + H/2 + 1);
+    if(ls.s === 'R'){ g.fillStyle = 'rgba(239,68,68,.18)'; g.fillRect(0, 0, VW, VH); }
   }
   // 안내 띠
   // 맵 시작 안내 글자: 실패하며 알아 가도록 프롤로그와 꼭 필요한 맵(keepTip)만 보여 줌
@@ -1455,8 +1462,9 @@ function render(t){
     g.globalAlpha = Math.min(1, G.tipT);
     g.font = 'bold 16px Galmuri, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     const w = Math.min(VW - 40, g.measureText(lv.def.tip).width + 40);
-    g.fillStyle = 'rgba(31,35,64,.85)'; roundRect(g, VW/2 - w/2, 48, w, 36, 12); g.fill();
-    g.fillStyle = '#fff'; g.fillText(lv.def.tip, VW/2, 67);
+    const ty = ls ? 128 : 48;
+    g.fillStyle = 'rgba(31,35,64,.85)'; roundRect(g, VW/2 - w/2, ty, w, 36, 12); g.fill();
+    g.fillStyle = '#fff'; g.fillText(lv.def.tip, VW/2, ty + 19);
     g.globalAlpha = 1;
   }
   if(isTA(G.stage) && !G.done && G.st.t0){
