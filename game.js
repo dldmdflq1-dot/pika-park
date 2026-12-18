@@ -394,9 +394,28 @@ function nextStage(i, d){
 }
 // 코스: '본편' = 프롤로그 → 1~30단계 → (다 깨면) 지옥 모드 · '지옥' = 지옥만 · '연습' = 예전 쉬운 맵 · 'all'
 const DIFFS = ['프롤로그', '본편', '지옥', '연습'];
-function flowOf(d){ return d === '프롤로그' || d === '본편' || !DIFFS.includes(d) && d !== 'all' ? '본편' : d; }
+function flowOf(d){ return SHORT[d] ? d : d === '프롤로그' || d === '본편' || !DIFFS.includes(d) && d !== 'all' ? '본편' : d; }
+// 짧은 본편(수업 시간에 맞게): 2026-12-18 수업 기록에서 대부분 모둠이 깬 맵 위주로, 장치가 골고루·쉬운 것부터
+const SHORT = {
+  '본편10': ['N01', 'N02', 'H02', 'N03', 'H10', 'H17', 'N05', 'X01', 'N07', 'X05'],
+  '본편20': ['N01', 'H04', 'N02', 'H02', 'N03', 'H10', 'N04', 'H17', 'N05', 'H16', 'N06', 'X01', 'N07', 'N08', 'H20', 'N09', 'X04', 'X05', 'X08', 'X10']
+};
+// 코스 안에서 몇 번째인지 이름으로: 프롤로그 / 본편 3 / 🔥지옥 2
+function stepName(i, d){
+  const L = LV[i]; if(!L) return '-';
+  if(L.diff === '프롤로그') return '프롤로그';
+  if(L.diff === '지옥') return '🔥지옥 ' + stageNo(i);
+  const c = course(d).filter(j => LV[j].diff === '본편'), k = c.indexOf(i);
+  return k >= 0 ? `본편 ${k + 1}` : `${L.diff} ${stageNo(i)}`;
+}
+const bonN = d => course(d).filter(j => LV[j].diff === '본편').length;
 function course(d){
   d = flowOf(d || (G.mode === 'class' ? G.courseDiff : (G.lv && G.lv.def.diff)) || '본편');
+  if(SHORT[d]){
+    const by = {}; LV.forEach((L, i) => by[L.id] = i);
+    const of = df => LV.map((L, i) => [L, i]).filter(([L]) => L.diff === df).map(x => x[1]);
+    return of('프롤로그').concat(SHORT[d].map(id => by[id]).filter(i => i != null), of('지옥'));
+  }
   const inC = L => d === 'all' || (d === '본편' ? L.diff === '프롤로그' || L.diff === '본편' || L.diff === '지옥' : L.diff === d);
   return LV.map((L, i) => [L, i]).filter(([L]) => inC(L)).map(x => x[1]);
 }
@@ -1716,7 +1735,8 @@ addEventListener('resize', fit);
 
 function stageLabel(){
   if(!G.lv) return '';
-  const L = G.lv.def, n = LV.filter(x => x.diff === L.diff).length, k = stageNo(G.stage);
+  const L = G.lv.def, cls = G.mode === 'class' && SHORT[G.courseDiff], n = cls ? bonN(G.courseDiff) : LV.filter(x => x.diff === L.diff).length;
+  const k = cls && L.diff === '본편' ? +stepName(G.stage, G.courseDiff).replace(/\D/g, '') || stageNo(G.stage) : stageNo(G.stage);
   const head = L.diff === '프롤로그' ? '<b>프롤로그</b>' : L.diff === '본편' ? `<b>${k}단계</b>/${n}` : L.diff === '지옥' ? `<b>🔥 지옥 ${k}</b>/${n}` : `<b>${esc(L.diff)}</b> ${k}/${n}`;
   return `${head} · ${esc(L.name)}`;
 }
@@ -2073,7 +2093,7 @@ function teacherHome(){
   $('#teacher').innerHTML = `<div class="card">
     <h1 class="tl"><img class="titleLogo" src="logo.png?v=mascot2" alt="피카파크"><small>선생님</small></h1>
     <label>모둠 수<select id="tTeams">${[2,3,4,5,6,7,8,9,10].map(n => `<option${n === 6 ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
-    <label>코스<select id="tCourse"><option value="본편">본편: 프롤로그 → ${LV.filter(L => L.diff === '본편').length}단계 → 🔥지옥 ${LV.filter(L => L.diff === '지옥').length}맵</option><option value="지옥">🔥 지옥만 (${LV.filter(L => L.diff === '지옥').length}맵)</option><option value="연습">예전 쉬운 맵 (${LV.filter(L => L.diff === '연습').length}맵)</option><option value="all">전체 (${LV.length}맵)</option></select></label>
+    <label>코스<select id="tCourse"><option value="본편">본편 30단계: 프롤로그 → ${LV.filter(L => L.diff === '본편').length}단계 → 🔥지옥 ${LV.filter(L => L.diff === '지옥').length}맵</option><option value="본편20">본편 20단계 (40~60분)</option><option value="본편10">본편 10단계 (짧게 20~30분)</option><option value="지옥">🔥 지옥만 (${LV.filter(L => L.diff === '지옥').length}맵)</option><option value="연습">예전 쉬운 맵 (${LV.filter(L => L.diff === '연습').length}맵)</option><option value="all">전체 (${LV.length}맵)</option></select></label>
     <label>공략 보기<select id="tHint">${HINT_OPTS.map(([v, t]) => `<option value="${v}"${v === 120 ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
     <p class="sub">수업 중에도 선생님 화면의 💡 버튼으로 언제든 공략을 열어 줄 수 있어요.</p>
     <button class="go" id="tMake">방 만들기</button>
@@ -2217,7 +2237,7 @@ function drawTeacher(){
     <div class="tGrid">${Array.from({length: I.teams}, (_, i) => i + 1).map(k => {
       const tk = TC.t[k] || {}, st = tk.st || {}, mem = Object.keys(tk.s || {}).sort((a, b) => a - b).map(sk => ({slot: +sk, n: tk.s[sk].n}));
       const idx = c.indexOf(st.stage), L = LV[st.stage];
-      const where = state === 'lobby' ? '기다리는 중' : st.done ? '🎉 모두 클리어!' : L ? `${idx + 1}/${c.length} · ${esc(L.name)}` : '-';
+      const where = state === 'lobby' ? '기다리는 중' : st.done ? '🎉 모두 클리어!' : L ? `<b>${stepName(st.stage, I.course || '본편')}</b>${L.diff === '프롤로그' ? '' : '/' + (L.diff === '본편' ? bonN(I.course || '본편') : c.filter(j => LV[j].diff === L.diff).length)} · ${esc(L.name)}` : '-';
       const inN = Object.keys(st.in || {}).length;
       return `<div class="tCard${TC.mini && TC.big === k ? ' tBig' : ''}" style="--c:${TEAM_COL[(k-1) % TEAM_COL.length]}">
         <div class="tTop"><b>${k}모둠</b><span>${mem.length}명</span></div>
