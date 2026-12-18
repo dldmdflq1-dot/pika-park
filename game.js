@@ -227,13 +227,13 @@ function onSt(st){
     const died = st.stage === G.stage && st.run > prevRun && st.why === 'die';
     loadStage(st.stage, st.run);
     if(died){ G.flash = 0.7; SND.die(); G.flashMsg = st.msg || ''; }
-    else { G.flashMsg = ''; if(st.why === 'clear') SND.clear(); }
+    else { G.flashMsg = ''; if(st.why === 'clear') SND.clear(); if(st.why === 'ticket') toast(`⏭ ${st.tkBy || '친구'}이(가) 스킵권을 썼어요!`); }
     if(st.why === 'clear' && LV[st.stage] && LV[st.stage].diff === '지옥' && stageNo(st.stage) === 1) G.hellT = 5;
   }
   Object.values(G.players).forEach(P => P.inDoor = !!(st.in && st.in[P.id]));
   G.done = !!st.done;
   G.broken = Object.assign({}, st.br || {});
-  updateHud();
+  updateHud(); updateSkipBtn();
   checkAllIn();
 }
 
@@ -1927,6 +1927,7 @@ function onInfo(info){
   }
   G.paused = !!info.pause;
   G.hintAfter = info.hint == null ? 0 : info.hint;
+  G.skips = info.skips || 0; updateSkipBtn();
   G.courseDiff = flowOf(info.course || '본편');
   $('#pauseBox').hidden = !G.paused;
   if(info.state === 'lobby'){ showLobby(info); return; }
@@ -2108,6 +2109,7 @@ function teacherHome(){
     <h1 class="tl"><img class="titleLogo" src="logo.png?v=mascot2" alt="피카파크"><small>선생님</small></h1>
     <label>모둠 수<select id="tTeams">${[2,3,4,5,6,7,8,9,10].map(n => `<option${n === 6 ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
     <label>코스<select id="tCourse"><option value="본편">본편 ${LV.filter(L => L.diff === '본편').length}단계 → 🔥지옥 ${LV.filter(L => L.diff === '지옥').length}맵</option><option value="본편20">본편 20단계 → 🔥지옥 ${LV.filter(L => L.diff === '지옥').length}맵 (본편 40~60분)</option><option value="본편10">본편 10단계 → 🔥지옥 ${LV.filter(L => L.diff === '지옥').length}맵 (본편 20~30분)</option><option value="지옥">🔥 지옥만 (${LV.filter(L => L.diff === '지옥').length}맵)</option><option value="연습">예전 쉬운 맵 (${LV.filter(L => L.diff === '연습').length}맵)</option><option value="all">전체 (${LV.length}맵)</option></select></label>
+    <label>스킵권(모둠마다)<select id="tSkips">${[0,1,2,3,5,10].map(n => `<option value="${n}"${n === 3 ? ' selected' : ''}>${n ? n + '장' : '없음'}</option>`).join('')}</select></label>
     <label>공략 보기<select id="tHint">${HINT_OPTS.map(([v, t]) => `<option value="${v}"${v === 120 ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
     <p class="sub">수업 중에도 선생님 화면의 💡 버튼으로 언제든 공략을 열어 줄 수 있어요.</p>
     <button class="go" id="tMake">방 만들기</button>
@@ -2121,14 +2123,14 @@ function teacherHome(){
   $('#tHof').onclick = () => hofShow(true);
 }
 async function teacherMake(){
-  const teams = +$('#tTeams').value, crs = $('#tCourse').value, hint = +$('#tHint').value;
+  const teams = +$('#tTeams').value, crs = $('#tCourse').value, hint = +$('#tHint').value, skips = +$('#tSkips').value;
   let code = null;
   for(let i = 0; i < 10 && !code; i++){
     const c = String(Math.floor(1000 + Math.random() * 9000));
     if(!(await R(`rooms/${c}/info`).once('value')).val()) code = c;
   }
   if(!code) return msg('방을 만들지 못했어요');
-  await R(`rooms/${code}/info`).set({mode: 'class', teams, course: crs, hint, state: 'lobby', created: TS()});
+  await R(`rooms/${code}/info`).set({mode: 'class', teams, course: crs, hint, skips, state: 'lobby', created: TS()});
   R(`index/${code}`).set(TS());
   teacherOpen(code);
 }
@@ -2241,6 +2243,7 @@ function drawTeacher(){
         ${state === 'end' ? '<button class="go ghost" id="tBack">↩ 다시 진행</button>' : ''}
         ${state === 'play' ? '<button class="go ghost" id="tHintAll">💡 모두 공략 열기</button>' : ''}
         ${state === 'play' ? '<button class="go ghost" id="tSkipAll">⏭ 모두 다음 맵</button>' : ''}
+        <button class="go ghost" id="tTicket" title="모든 모둠에 스킵권 1장씩 더 주기">🎟 스킵권 ${I.skips || 0}장 · 모두 +1</button>
         <button class="go ghost" id="tHof">🏆 명예의 전당</button>
         ${state === 'play' ? `<button class="go ${TC.mini ? '' : 'ghost'}" id="tMini">👀 모둠 화면 ${TC.mini ? '끄기' : '보기'}</button>` : ''}
         <select id="tHintLive" title="공략이 저절로 열리는 때">${HINT_OPTS.map(([v, t]) => `<option value="${v}"${v === (I.hint == null ? 0 : I.hint) ? ' selected' : ''}>💡 ${t}</option>`).join('')}</select>
@@ -2258,7 +2261,7 @@ function drawTeacher(){
         <div class="tMem">${mem.map(m => `<span class="chip" style="--c:${COLORS[m.slot % COLORS.length].c}">${m.slot + 1} ${esc(m.n)}</span>`).join('') || '<span class="sub">아직 없음</span>'}</div>
         ${TC.mini && state === 'play' ? `<canvas class="tMini" data-k="${k}" width="${TC.big === k ? 720 : 300}" height="${TC.big === k ? 408 : 170}" title="누르면 크게·작게"></canvas>` : ''}
         <div class="tWhere">${where}</div>
-        <div class="tMeta">💥 ${st.deaths || 0}${st.key ? ' · 🔑' : ''}${st.open ? ` · 🚪 ${inN}/${mem.length}` : ''}${state === 'play' && !st.done && st.t0 ? ` · <span class="tTime" data-t0="${st.t0}"></span>` : ''}</div>
+        <div class="tMeta">💥 ${st.deaths || 0} · 🎟 ${skipLeft(st, I.skips)}장${state === 'play' ? ` <button class="mini" data-tb="${k}" title="이 모둠에 스킵권 1장 더">+1</button>` : ''}${st.key ? ' · 🔑' : ''}${st.open ? ` · 🚪 ${inN}/${mem.length}` : ''}${state === 'play' && !st.done && st.t0 ? ` · <span class="tTime" data-t0="${st.t0}"></span>` : ''}</div>
         ${state === 'play' && !st.done ? `<button class="mini" data-skip="${k}">⏭ 다음 맵</button> ${st.hu === st.stage ? '<span class="sub">💡 공략 열림</span>' : `<button class="mini" data-hint="${k}">💡 공략 열기</button>`}` : ''}
       </div>`;
     }).join('')}</div></div>`;
@@ -2282,6 +2285,8 @@ function drawTeacher(){
   on('#tBack', () => R(`rooms/${TC.room}/info/state`).set('play'));
   on('#tNew', () => { localStorage.removeItem('pp_troom'); TC.refs.forEach(r => r.off()); TC.refs = []; teacherHome(); });
   $('#teacher').querySelectorAll('[data-skip]').forEach(b => b.onclick = () => teacherSkip(+b.dataset.skip));
+  $('#teacher').querySelectorAll('[data-tb]').forEach(b => b.onclick = () => R(`rooms/${TC.room}/t/${b.dataset.tb}/st/tb`).transaction(v => (v || 0) + 1));
+  on('#tTicket', () => R(`rooms/${TC.room}/info/skips`).transaction(v => (v || 0) + 1));
   $('#teacher').querySelectorAll('[data-hint]').forEach(b => b.onclick = () => teacherHint(+b.dataset.hint));
   on('#tHintAll', () => { for(let k = 1; k <= I.teams; k++) teacherHint(k); });
   on('#tSkipAll', () => { if(confirm('모든 모둠을 다음 맵으로 넘길까요?')) for(let k = 1; k <= I.teams; k++) if(!(TC.t[k] && TC.t[k].st && TC.t[k].st.done)) teacherSkip(k); });
@@ -2296,6 +2301,29 @@ async function teacherStart(){
   for(let k = 1; k <= I.teams; k++) up[`t/${k}/st`] = {stage: course(I.course || '본편')[0], run: 1, t0: now(), deaths: 0};
   up['info/state'] = 'play'; up['info/started'] = TS();
   await R(`rooms/${TC.room}`).update(up);
+}
+// ───────── 스킵권: 모둠마다 몇 장(선생님이 방 만들 때 정하고, 게임 중에도 더 줄 수 있음) ─────────
+const skipLeft = (st, skips) => Math.max(0, (skips || 0) + ((st && st.tb) || 0) - ((st && st.tk) || 0));
+function updateSkipBtn(){
+  const b = $('#btnSkip'); if(!b) return;
+  const n = G.mode === 'class' ? skipLeft(G.st, G.skips) : 0;
+  b.hidden = !(G.mode === 'class' && (G.skips || (G.st && G.st.tb)) && !G.done);
+  b.textContent = `⏭ 스킵권 ${n}장`; b.disabled = n <= 0; b.classList.toggle('locked', n <= 0);
+}
+function useSkip(){
+  if(G.mode !== 'class' || G.done) return;
+  const n = skipLeft(G.st, G.skips);
+  if(n <= 0) return toast('스킵권이 없어요');
+  if(!confirm(`스킵권을 써서 이 맵을 건너뛸까요? (남은 스킵권 ${n}장 → ${n - 1}장)\n모둠 친구 모두 다음 맵으로 가요.`)) return;
+  const seen = G.stage, me = rankList().find(r => r.id === MYID) || {};
+  R(`rooms/${G.room}/t/${G.team}/st`).transaction(cur => {
+    if(!cur || cur.done || cur.stage !== seen || skipLeft(cur, G.skips) <= 0) return;   // 친구가 먼저 눌렀으면 한 번만
+    const nx = nextStage(cur.stage, G.courseDiff), t = now();
+    cur.tk = (cur.tk || 0) + 1;
+    if(nx == null){ cur.done = t; return cur; }
+    cur.stage = nx; cur.run = (cur.run || 0) + 1; cur.why = 'ticket'; cur.tkBy = me.n || ''; cur.t0 = t; cur.key = null; cur.open = null; cur.in = null; cur.br = null;
+    return cur;
+  });
 }
 function teacherHint(k){              // 이 모둠의 지금 맵 공략을 바로 열어 줌
   const st = (TC.t[k] || {}).st;
@@ -2331,6 +2359,7 @@ async function cleanRooms(){
 // ───────── 시작 ─────────
 function boot(){
   $('#btnHint').onclick = toggleHint;
+  $('#btnSkip').onclick = useSkip;
   $('#btnReset').onclick = () => {
     const b = $('#btnReset');
     if(b.dataset.arm){ restart(); b.dataset.arm = ''; b.textContent = '↺ 다시'; return; }
