@@ -852,7 +852,9 @@ function calcBeams(){
     G.movers.forEach(m => tryHit(m));
     (G.lifts || []).forEach(l => tryHit(l));
     Object.values(G.players).forEach(P => { if(!P.inDoor) tryHit({x: P.x, y: P.y, w: PW, h: PH}, P); });
-    const guard = who && stop <= T * 1.5;            // 방패 자리(쏘개 바로 앞 칸)에서 막은 친구는 안전
+    // 위로 쏘는 구덩이 레이저: 구덩이로 내려가는 중(발이 구덩이 입구보다 아래)이어도 막는 친구로 침 (2026-12-18: 들어가다 죽어서 못 깸)
+    if(uy < 0 && L.pitTop == null){ let ty2 = L.y - 1; while(ty2 > 0 && !tileSolid(L.x, ty2, true) && tileSolid(L.x - 1, ty2, true) && tileSolid(L.x + 1, ty2, true)) ty2--; L.pitTop = (ty2 + 1) * T; }
+    const guard = who && (stop <= T * 1.5 || (uy < 0 && cy0 - stop >= L.pitTop - 1));   // 방패 자리(쏘개 바로 앞 칸·구덩이 안)에서 막은 친구는 안전
     G.beams.push({L, seg: seg(stop), who, guard, ux, uy});
   });
 }
