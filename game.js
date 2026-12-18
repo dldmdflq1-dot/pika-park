@@ -881,7 +881,7 @@ function tick(dt){
     const ox = P.x, oy = P.y;
     if(P.buf && P.buf.length && P.lates && P.lates.length){
       // 늦게 그릴 시간 = 최근 위치들이 늦게 온 정도(두 번째로 늦은 것) + 0.025초 → 그 시각의 위치를 앞뒤로 이어서 계산
-      const L = P.lates.slice().sort((p, q) => q - p), want = Math.min(400, (L.length > 1 ? L[1] : L[0]) + 25);
+      const L = P.lates.slice().sort((p, q) => q - p), want = Math.min(600, L[0] + 30);
       P.delay = P.delay == null ? want : P.delay + (want - P.delay) * Math.min(1, dt * (want > P.delay ? 4 : 0.7));
       const B = P.buf, rt = now() - P.delay;
       let i = B.length - 1; while(i > 0 && B[i].t > rt) i--;
@@ -936,7 +936,7 @@ function send(){
       G.lastPos = s; G.lastPosT = t; G.posBusy++;
       const done = () => { G.posBusy = Math.max(0, G.posBusy - 1); };
       const p = B.sendPos(s + ',' + (now() % 1e6));
-      if(p && p.then) p.then(() => { const rt = performance.now() - t; G.ping = G.ping ? G.ping * .8 + rt * .2 : rt; done(); }, done);
+      if(p && p.then) p.then(() => { const rt = performance.now() - t; G.ping = G.ping ? G.ping * .8 + rt * .2 : rt; (G.pings = G.pings || []).push(rt); if(G.pings.length > 60) G.pings.shift(); done(); }, done);
       else done();
     }
   }
@@ -1441,11 +1441,15 @@ function render(t){
     g.fillText(!m.rank ? '혼자 연습은 명예의 전당에 안 올라가요' : m.rank <= 3 ? `'${m.name}' 명예의 전당에 올랐어요!` : `1등 기록 ${fmtT(m.best)} · 다음엔 더 빨리!`, VW/2, VH/2 - 70);
     g.globalAlpha = 1;
   }
-  if(G.mode !== 'solo' && G.ping){                 // 📶 인터넷 빠르기(위치가 서버에 닿기까지 걸린 시간)
-    const pg = Math.round(G.ping), col = pg < 200 ? '#2fbf71' : pg < 500 ? '#ffb020' : '#e5484d';
+  if(G.mode !== 'solo' && G.ping){                 // 📶 인터넷 빠르기(위치가 서버에 닿기까지 걸린 시간: 평균 · 최근 가장 느린 것)
+    const pg = Math.round(G.ping), mx = Math.round(Math.max(...(G.pings || [pg]))), col = pg < 200 ? '#2fbf71' : pg < 500 ? '#ffb020' : '#e5484d';
+    // 🐢 = 학교 방화벽 등으로 빠른 연결(웹소켓)이 막혀 느린 방식(롱폴링)으로 연결됨
+    if(!G.lpChk || performance.now() - G.lpChk > 5000){ G.lpChk = performance.now(); try{ G.lp = performance.getEntriesByType('resource').some(e => e.name.includes('/.lp')); }catch(e){} }
+    const txt = `📶 ${pg}ms (최대 ${mx})${G.lp ? ' 🐢' : ''}`;
     g.font = 'bold 13px Galmuri, sans-serif'; g.textAlign = 'right'; g.textBaseline = 'top';
-    g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(VW - 92, VH - 24, 86, 20);
-    g.fillStyle = col; g.fillText('📶 ' + pg + 'ms', VW - 10, VH - 21);
+    const w = g.measureText(txt).width + 14;
+    g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(VW - w - 6, VH - 24, w, 20);
+    g.fillStyle = col; g.fillText(txt, VW - 10, VH - 21);
   }
   if(G.hellT > 0){
     g.globalAlpha = Math.min(1, G.hellT);
