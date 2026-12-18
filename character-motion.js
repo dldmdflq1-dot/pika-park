@@ -240,16 +240,17 @@ if(k==='walk'||k==='idle'||k==='clear'||k==='key'){charId=P.char;let p=specialPo
 function draw(g,P,G,t,pushing,x,y){if(disabled)return false;try{begin(t);if(P.char==null||!chars[P.char])return false;const {k,phase,bob}=state(P,G,t,pushing,x,y);const m=states.get(P),form=formOf(P,m,G,t,x,k),evo=m.evoAt!=null&&t-m.evoAt<EVO_MS,mega=isMega(P,m,t),sparky=(form===4&&!evo)||mega;let s=null;if(sparky){pikaNow++;}
 megaNow=mega;formNow=form!==P.char?form:null;
 if(sparky&&LOD>=0){try{s=fxState(P,G,t,x,y-bob);if(mega&&s.megaSeen!==m.megaAt){s.megaSeen=m.megaAt;emit(s,LOD>1?26:12,x,y-24,{sp:300,life:.7,grav:150});emit(s,10,x,y-24,{sp:170,life:1,kind:'star',grav:40});}if(pushing&&Math.random()<.5)emit(s,1,x+(P.f<0?-1:1)*16,y-14,{a:(P.f<0?Math.PI:0)-.4,spread:1.6,sp:160,life:.3});if(mega)evoBack(g,x,y-bob,(t-m.megaAt)/1000,t);pikaBack(g,P,s,x,y-bob,k,phase,t);}catch(e){s=null;console.warn('pika fx',e);}}
-let ex={lift:0,dash:false};try{ex=extraBack(g,P,m,G,x,y-bob,t,k,pushing)||ex;}catch(e){console.warn('char fx',e);}
-try{if(P.char===10)morpekoBack(g,m,x,y-bob,t);if(P.char===2)pairBack(g,P,m,G,x,y-bob,t);if(m.evoAt!=null)evoGlow(g,m,x,y-bob,t);}catch(e){console.warn('char fx',e);}
-if(P.char===9&&k==='walk')try{speedLines(g,x,y-bob,P.f<0?-1:1,t);}catch(e){}
+let ex={lift:0,dash:false};const fxOn=window.PP_FX_LOD!==-1;   // 선생님이 '효과 끄기'를 누르면 특징 효과 그리지 않음
+if(fxOn)try{ex=extraBack(g,P,m,G,x,y-bob,t,k,pushing)||ex;}catch(e){console.warn('char fx',e);}
+if(fxOn)try{if(P.char===10)morpekoBack(g,m,x,y-bob,t);if(P.char===2)pairBack(g,P,m,G,x,y-bob,t);if(m.evoAt!=null)evoGlow(g,m,x,y-bob,t);}catch(e){console.warn('char fx',e);}
+if(fxOn&&P.char===9&&k==='walk')try{speedLines(g,x,y-bob,P.f<0?-1:1,t);}catch(e){}
 let ok;
 if(P.char===9&&(k==='walk'||k==='jump'&&P.anim===2||ex.dash)&&spinArt())ok=drawSpin(g,x,y-bob-ex.lift,P.f<0?-1:1,ex.dash?t*1.8:t,k==='walk'&&!ex.dash);
 else if(evo)ok=drawEvo(g,P,m,k,phase,x,y,bob,t);
 else ok=drawAt(g,P.char,k,phase,x,y,P.f,bob+ex.lift);
 megaNow=false;formNow=null;faceNow=null;
 if(ok&&s){try{pikaFront(g,P,s,x,y-bob,t,pushing);}catch(e){console.warn('pika fx',e);}}
-if(ok)try{if(P.char===3)followFinger(g,m,k,x,y-bob,t);if(P.char===10)morpekoFront(g,m,x,y-bob,t);if(P.char===2)pairFront(g,P,m,G,x,y-bob,t);extraFront(g,P,m,G,x,y-bob-ex.lift,t,k);}catch(e){console.warn('char fx',e);}
+if(ok&&fxOn)try{if(P.char===3)followFinger(g,m,k,x,y-bob,t);if(P.char===10)morpekoFront(g,m,x,y-bob,t);if(P.char===2)pairFront(g,P,m,G,x,y-bob,t);extraFront(g,P,m,G,x,y-bob-ex.lift,t,k);}catch(e){console.warn('char fx',e);}
 return ok;}catch(e){megaNow=false;formNow=null;faceNow=null;fail(e);return false;}}
 // ===== rm21: 진화·변신 이스터에그 — 그림만 (게임 상태·물리·DB는 안 건드림) =====
 // 피츄: 열쇠를 잡으면 피카츄로 진화(그 맵 동안) / 빠모: 걸은 만큼 빠모트 → 빠르모트 / 모르페코: 배고픔 게이지가 다 닳으면 검은 전기 펑! 배고픈 모양
@@ -358,7 +359,7 @@ function drawMeteor(g,M,e){
   for(let i=0;i<3;i++){const px=M.x+(i-1)*22*s*(.6+q),py=M.y-10*s-40*q*s*(1+hash(i)),r=(14+22*q)*s*(.7+.5*hash(i*5.5));g.globalAlpha=a*.45;g.fillStyle=i%2?'#b9a6d6':'#d8cfe8';g.beginPath();g.arc(px,py,r,0,TAU);g.fill();}
   g.restore();
 }
-function top(g,t){if(disabled||!meteors.length)return;try{for(let i=meteors.length-1;i>=0;i--){const M=meteors[i],e=(t-M.t0)/1000;if(e>FALL+BOOM){meteors.splice(i,1);continue;}}for(const M of meteors){const e=(t-M.t0)/1000;if(e>=0)drawMeteor(g,M,e);}}catch(e){console.warn('meteor fx',e);}}
+function top(g,t){if(disabled||!meteors.length)return;if(window.PP_FX_LOD===-1){meteors.length=0;return;}try{for(let i=meteors.length-1;i>=0;i--){const M=meteors[i],e=(t-M.t0)/1000;if(e>FALL+BOOM){meteors.splice(i,1);continue;}}for(const M of meteors){const e=(t-M.t0)/1000;if(e>=0)drawMeteor(g,M,e);}}catch(e){console.warn('meteor fx',e);}}
 // 토게데마루: 달릴 때 뒤로 날리는 속도선과 먼지
 function speedLines(g,x,y,f,t){g.save();g.lineCap='round';for(let i=0;i<4;i++){const ph=((t/110)+i*.29)%1,yy=y-7-i*8+(i%2)*2,x1=x-f*(14+ph*26),len=12+14*(1-ph);g.globalAlpha=(1-ph)*.9;g.strokeStyle='rgba(60,66,80,.55)';g.lineWidth=3.4;g.beginPath();g.moveTo(x1,yy);g.lineTo(x1-f*len,yy);g.stroke();g.strokeStyle='#ffffff';g.lineWidth=1.8;g.stroke();}
   for(let i=0;i<2;i++){const ph=((t/230)+i*.5)%1;g.globalAlpha=(1-ph)*.55;g.fillStyle='#e6e1d8';g.beginPath();g.arc(x-f*(10+ph*22),y-3-ph*6,3+ph*5,0,TAU);g.fill();}

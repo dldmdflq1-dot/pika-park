@@ -729,7 +729,8 @@ function pushers(b, d){
   let edge = side, prevLocal = true;
   for(const c of cand){
     const gap = (edge - c.front) * d;
-    const tol = c.P.local && prevLocal ? 3 : PUSH_GAP;
+    // 친구는 조금 늦게(P.delay) 그려지므로, 그동안 상자가 움직인 만큼 더 떨어져 보여도 같이 미는 걸로 침
+    const tol = c.P.local && prevLocal ? 3 : PUSH_GAP + PUSH * Math.min(0.6, (c.P.local ? 0 : c.P.delay || 0) / 1000) + (prevLocal ? 0 : PUSH * 0.3);
     if(gap > tol) break;
     members.push({P: c.P, direct: !members.length});
     edge = c.back; prevLocal = c.P.local;
@@ -1868,6 +1869,7 @@ function watchConn(code, team, name, max){
   });
 }
 function onInfo(info){
+  window.PP_FX_LOD = info && info.lite ? -1 : null;    // 선생님이 '효과 끄기'를 누르면 모든 학생 캐릭터 효과를 끔(느린 기기용)
   if(!info){
     showOnly('#home');
     $('#home').innerHTML = `<div class="card"><h1 class="tl"><img class="titleLogo" src="logo.png?v=mascot2" alt="피카파크"></h1><p>선생님이 방을 정리했어요.</p><button class="go" onclick="location.href=location.pathname">처음으로</button></div>`;
@@ -2186,7 +2188,7 @@ function drawTeacher(){
       <div id="qrSmall" class="qr" title="크게 보기"></div>
       <div class="tvBtns">
         ${state === 'lobby' ? '<button class="go" id="tStart">▶ 시작</button>' : ''}
-        ${state === 'play' ? `<button class="go ${I.pause ? '' : 'ghost'}" id="tPause">${I.pause ? '▶ 다시 시작' : '⏸ 잠깐 멈춤'}</button><button class="go ghost" id="tEnd">⏹ 끝내기</button>` : ''}
+        ${state === 'play' ? `<button class="go ${I.pause ? '' : 'ghost'}" id="tPause">${I.pause ? '▶ 다시 시작' : '⏸ 잠깐 멈춤'}</button><button class="go ghost" id="tEnd">⏹ 끝내기</button>` : ''}<button class="go ${I.lite ? '' : 'ghost'}" id="tLite">${I.lite ? '✨ 효과 다시 켜기' : '✨ 효과 끄기(가볍게)'}</button>
         ${state === 'end' ? '<button class="go ghost" id="tBack">↩ 다시 진행</button>' : ''}
         ${state === 'play' ? '<button class="go ghost" id="tHintAll">💡 모두 공략 열기</button>' : ''}
         ${state === 'play' ? '<button class="go ghost" id="tSkipAll">⏭ 모두 다음 맵</button>' : ''}
@@ -2226,6 +2228,7 @@ function drawTeacher(){
   const on = (id, fn) => { const b = $(id); if(b) b.onclick = fn; };
   on('#tStart', teacherStart);
   on('#tPause', () => R(`rooms/${TC.room}/info/pause`).set(I.pause ? null : true));
+  on('#tLite', () => R(`rooms/${TC.room}/info/lite`).set(I.lite ? null : true));
   on('#tEnd', () => { if(confirm('수업을 끝내고 순위를 보여 줄까요?')) R(`rooms/${TC.room}/info`).update({state: 'end', pause: null}); });
   on('#tBack', () => R(`rooms/${TC.room}/info/state`).set('play'));
   on('#tNew', () => { localStorage.removeItem('pp_troom'); TC.refs.forEach(r => r.off()); TC.refs = []; teacherHome(); });
