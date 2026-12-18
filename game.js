@@ -156,7 +156,7 @@ const G = {
   host: false, paused: false, done: false,
   camX: 0, camY: 0, zoom: 1, flash: 0, tipT: 0, deadLock: 0,
   keyTry: 0, doorTry: 0, inTry: 0,
-  lastPos: '', lastPosT: 0, lastW: '', lastWT: 0, posBusy: 0, wBusy: 0, ping: 0
+  lastPos: '', lastPosT: 0, lastW: '', lastWT: 0, posBusy: 0, ping: 0
 };
 
 function rankList(){       // 접속 중인 팀원(자리 번호 순)
@@ -255,11 +255,19 @@ function onPos(all){
     const a = String(all[id]).split(',').map(Number);
     if(a[0] < G.run) return;                 // 지난 판 위치는 버림
     P.tx = a[1]; P.ty = a[2]; P.f = a[3] || 1; P.dir = a[4] || 0; P.anim = a[5] || 0;
-    let late = 0;                            // 이 위치가 보내진 지 몇 ms 지났나(서버 시계 기준, 0~250)
-    if(a.length > 9 && isFinite(a[9])){ late = ((now() % 1e6) - a[9] + 1e6) % 1e6; if(late > 5e5) late = 0; late = Math.min(250, late); }
-    P.seen = performance.now() - late;
     P.lift = a.length > 6 && isFinite(a[6]) ? a[6] : null;   // 친구가 자기 화면에서 올라탄 엘리베이터 번호(-1 = 없음)
     P.rvx = a.length > 8 && isFinite(a[7]) ? a[7] : 0; P.rvy = a.length > 8 && isFinite(a[8]) ? a[8] : 0;   // 친구 속도(다음 위치가 올 때까지 예측해서 부드럽게)
+    let late = 0;                            // 이 위치가 보내진 지 몇 ms 지났나(서버 시계 기준)
+    if(a.length > 9 && isFinite(a[9])){
+      let lt = ((now() % 1e6) - a[9] + 1e6) % 1e6; if(lt > 5e5) lt -= 1e6;
+      // 받은 위치를 '보낸 시각'과 함께 모아 둠 → 조금 늦게(와이파이가 들쭉날쭉한 만큼) 이어서 그려 부드럽게
+      if(P.bufRun !== a[0]){ P.buf = []; P.lates = []; P.bufRun = a[0]; P.delay = null; }
+      const B = P.buf || (P.buf = []), L = P.lates || (P.lates = []), ts = now() - lt;
+      if(!B.length || ts > B[B.length - 1].t){ B.push({t: ts, x: a[1], y: a[2], vx: P.rvx, vy: P.rvy, air: P.anim === 2}); if(B.length > 16) B.shift(); }
+      L.push(lt); if(L.length > 40) L.shift();
+      late = Math.max(0, Math.min(250, lt));
+    } else P.buf = null;
+    P.seen = performance.now() - late;
   });
 }
 
@@ -871,6 +879,23 @@ function tick(dt){
   Object.values(G.players).forEach(P => {
     if(P.local) return;
     const ox = P.x, oy = P.y;
+    if(P.buf && P.buf.length && P.lates && P.lates.length){
+      // 늦게 그릴 시간 = 최근 위치들이 늦게 온 정도(두 번째로 늦은 것) + 0.025초 → 그 시각의 위치를 앞뒤로 이어서 계산
+      const L = P.lates.slice().sort((p, q) => q - p), want = Math.min(400, (L.length > 1 ? L[1] : L[0]) + 25);
+      P.delay = P.delay == null ? want : P.delay + (want - P.delay) * Math.min(1, dt * (want > P.delay ? 4 : 0.7));
+      const B = P.buf, rt = now() - P.delay;
+      let i = B.length - 1; while(i > 0 && B[i].t > rt) i--;
+      const a0 = B[i], b0 = B[i + 1]; let gx, gy;
+      if(b0 && rt >= a0.t){ const q = (rt - a0.t) / Math.max(1, b0.t - a0.t); gx = a0.x + (b0.x - a0.x) * q; gy = a0.y + (b0.y - a0.y) * q; }
+      else if(rt < a0.t){ gx = a0.x; gy = a0.y; }
+      else { const e = Math.min(0.15, (rt - a0.t) / 1000); gx = a0.x + a0.vx * e; gy = a0.y + (a0.air ? a0.vy * e + 0.5 * GRAV * e * e * (a0.vy < MAXF ? 1 : 0) : 0); }
+      if(Math.abs(gx - P.x) > 160 || Math.abs(gy - P.y) > 160){ P.x = gx; P.y = gy; }
+      else { const k3 = Math.min(1, dt * 30); P.x += (gx - P.x) * k3; P.y += (gy - P.y) * k3; }
+      const rl = P.lift != null && P.lift >= 0 && G.lifts && G.lifts[P.lift];
+      if(rl && Math.abs(P.y + PH - rl.y) < 40) P.y = rl.y - PH;
+      P.dx = P.x - ox; P.dy = P.y - oy;
+      return;
+    }
     // 위치는 0.08초마다 오므로 그 사이는 속도로 앞으로 예측(최대 0.12초) → 뚝뚝 끊기지 않게
     const age = Math.min(0.25, Math.max(0, (performance.now() - (P.seen || 0)) / 1000));
     const ex = P.tx + (P.rvx || 0) * age, ey = P.ty + (P.anim === 2 ? (P.rvy || 0) * age + 0.5 * GRAV * age * age * (P.rvy < MAXF ? 1 : 0) : 0);
@@ -905,23 +930,20 @@ function send(){
   if(P){
     const li = G.lifts && G.lifts.length ? G.lifts.findIndex(l => onLift(P, l)) : -1;
     const s = `${G.run},${Math.round(P.x)},${Math.round(P.y)},${P.f},${P.dir},${P.anim},${li},${Math.round(P.vx / 5) * 5},${Math.round(P.vy / 5) * 5}`;
-    // 와이파이가 느릴 때 위치가 줄줄이 쌓이지 않게: 앞에 보낸 게 서버에 닿은 뒤에만 새 위치를 보냄(가장 최신 것만)
-    // 끝에 보낸 시각(서버 시계)을 붙여, 받는 쪽이 '얼마나 지난 위치인지' 알고 그만큼 앞으로 예측
-    if(s !== G.lastPos && t - G.lastPosT > 66 && (!G.posBusy || t - G.posBusy > 1500)){
-      G.lastPos = s; G.lastPosT = t; G.posBusy = t;
+    // 0.066초마다 보냄. 끝에 보낸 시각(서버 시계)을 붙여, 받는 쪽이 들쭉날쭉한 만큼만 조금 늦춰 부드럽게 이어 그림
+    // 2026-12-18: '앞 것이 서버에 닿은 뒤에만 보내기'는 느린 와이파이에서 1초 3~5번으로 줄어 더 끊겨서 뺌(5개 넘게 밀릴 때만 잠깐 쉼)
+    if(s !== G.lastPos && t - G.lastPosT > 66 && G.posBusy < 5){
+      G.lastPos = s; G.lastPosT = t; G.posBusy++;
+      const done = () => { G.posBusy = Math.max(0, G.posBusy - 1); };
       const p = B.sendPos(s + ',' + (now() % 1e6));
-      if(p && p.then) p.then(() => { const rt = performance.now() - t; G.ping = G.ping ? G.ping * .8 + rt * .2 : rt; if(G.posBusy === t) G.posBusy = 0; }, () => { G.posBusy = 0; });
-      else G.posBusy = 0;
+      if(p && p.then) p.then(() => { const rt = performance.now() - t; G.ping = G.ping ? G.ping * .8 + rt * .2 : rt; done(); }, done);
+      else done();
     }
   }
   if(G.host){
     const w = {r: G.run, b: G.boxes.map(b => Math.round(b.x) + ',' + Math.round(b.y)).join(','), g: Object.keys(G.groups).join(','), t: Object.keys(G.tog).join(',')};
     const j = JSON.stringify(w);
-    if(j !== G.lastW && t - G.lastWT > 100 && (!G.wBusy || t - G.wBusy > 1500)){
-      G.lastW = j; G.lastWT = t; G.wBusy = t;
-      const p = B.sendWorld(w);
-      if(p && p.then) p.then(() => { if(G.wBusy === t) G.wBusy = 0; }, () => { G.wBusy = 0; }); else G.wBusy = 0;
-    }
+    if(j !== G.lastW && t - G.lastWT > 100){ G.lastW = j; G.lastWT = t; B.sendWorld(w); }
   }
 }
 
