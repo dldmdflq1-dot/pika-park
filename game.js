@@ -263,7 +263,7 @@ function onPos(all){
       // 받은 위치를 '보낸 시각'과 함께 모아 둠 → 조금 늦게(와이파이가 들쭉날쭉한 만큼) 이어서 그려 부드럽게
       if(P.bufRun !== a[0]){ P.buf = []; P.lates = []; P.bufRun = a[0]; P.delay = null; }
       const B = P.buf || (P.buf = []), L = P.lates || (P.lates = []), ts = now() - lt;
-      if(!B.length || ts > B[B.length - 1].t){ B.push({t: ts, x: a[1], y: a[2], vx: P.rvx, vy: P.rvy, air: P.anim === 2}); if(B.length > 16) B.shift(); }
+      if(!B.length || ts > B[B.length - 1].t){ B.push({t: ts, rcv: now(), lt, x: a[1], y: a[2], vx: P.rvx, vy: P.rvy, air: P.anim === 2}); if(B.length > 16) B.shift(); }
       L.push(lt); if(L.length > 40) L.shift();
       late = Math.max(0, Math.min(250, lt));
     } else P.buf = null;
@@ -436,6 +436,11 @@ function jumpCount(){            // 숫자가 딱 0일 때만 열림, 0에서 �
 const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 const gateOn = gt => gt.all ? gt.all.every(g => G.groups[g]) : !!G.groups[gt.g];
 function whoId(who){ const L = rankList(); return L.length ? L[who % L.length].id : null; }   // 번호(0부터) → 그 번호 친구
+function boxInTiles(x, y, P){            // 친구 몸(PW×PH)이 단단한 칸과 겹치나
+  const x0 = Math.floor(x / T), x1 = Math.floor((x + PW - 1) / T), y0 = Math.floor(y / T), y1 = Math.floor((y + PH - 1) / T);
+  for(let ty = y0; ty <= y1; ty++) for(let tx = x0; tx <= x1; tx++) if(tileSolid(tx, ty, false, P)) return true;
+  return false;
+}
 function tileSolid(tx, ty, forBox, P){
   const lv = G.lv;
   if(tx < 0 || tx >= lv.W) return true;
@@ -902,9 +907,16 @@ function tick(dt){
     if(P.buf && P.buf.length){
       // 2026-12-18 수업: 늦춰 그리면 부드럽지만 친구가 실제보다 3칸쯤 뒤에 보여 협동이 어긋남 →
       // 가장 최근 위치 + (보낸 뒤 지난 시간 × 속도)로 '지금 있을 자리'를 예측해서 그림(최대 0.25초까지만 예측)
-      const nb = P.buf[P.buf.length - 1], age = Math.min(0.25, Math.max(0, (now() - nb.t) / 1000));
+      // 2026-12-18 수업 기록: 기기마다 시계가 몇 초씩 달라 '늦게 온 정도'가 1~4초로 잘못 보임 → 그 친구가 가장 빨리 왔을 때를 기준으로 더 늦은 만큼만 셈
+      const nb = P.buf[P.buf.length - 1], minLt = Math.min(...(P.lates || [nb.lt]));
+      const skew = minLt > 80 ? minLt - 80 : minLt < 0 ? minLt : 0;     // 시계가 맞으면 0
+      const age = Math.min(0.25, Math.max(0, (now() - nb.rcv + nb.lt - skew) / 1000));
       const ea = nb.air ? Math.min(age, 0.15) : age;
-      const gx = nb.x + nb.vx * age, gy = nb.y + (nb.air ? nb.vy * ea + 0.5 * GRAV * ea * ea * (nb.vy < MAXF ? 1 : 0) : 0);
+      let gx = nb.x + nb.vx * age, gy = nb.y + (nb.air ? nb.vy * ea + 0.5 * GRAV * ea * ea * (nb.vy < MAXF ? 1 : 0) : 0);
+      // 예측한 자리가 벽·땅 속이면 안 들어가게(떨어지던 친구가 땅속에 들어갔다 올라오는 것처럼 보이던 것)
+      const free = !boxInTiles(nb.x, nb.y, P);     // 받은 자리 자체가 벽 속이면(내 화면 문·발판이 조금 다를 때) 건드리지 않음
+      if(free && boxInTiles(gx, nb.y, P)) gx = nb.x;
+      if(free && boxInTiles(gx, gy, P)){ const st = gy > nb.y ? 2 : -2; let yy = nb.y; while(Math.abs(gy - yy) > 2 && !boxInTiles(gx, yy + st, P)) yy += st; gy = yy; }
       if(Math.abs(gx - P.x) > 160 || Math.abs(gy - P.y) > 160){ P.x = gx; P.y = gy; }
       else { const k3 = Math.min(1, dt * 20); P.x += (gx - P.x) * k3; P.y += (gy - P.y) * k3; }
       const rl = P.lift != null && P.lift >= 0 && G.lifts && G.lifts[P.lift];
@@ -2333,5 +2345,5 @@ function boot(){
   if(Q.get('room') && localStorage.pp_name && !Q.has('edit')) findRoom();
   if(Q.has('edit')){ msg('이름을 고치고 들어가기 → 모둠을 다시 골라요'); const n = $('#inName'); n && n.focus(); n && n.select(); }
 }
-window.PP = {G, TC, B: () => B, LV, parseLevel, startSolo, KEYS, spr, me: MYID, tick};
+window.PP = {G, TC, B: () => B, LV, parseLevel, startSolo, KEYS, spr, me: MYID, tick, boxInTiles};
 boot();
