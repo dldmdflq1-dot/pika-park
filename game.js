@@ -911,8 +911,10 @@ function tick(dt){
       const nb = P.buf[P.buf.length - 1], minLt = Math.min(...(P.lates || [nb.lt]));
       const skew = minLt > 80 ? minLt - 80 : minLt < 0 ? minLt : 0;     // 시계가 맞으면 0
       const age = Math.min(0.25, Math.max(0, (now() - nb.rcv + nb.lt - skew) / 1000));
-      const ea = nb.air ? Math.min(age, 0.15) : age;
-      let gx = nb.x + nb.vx * age, gy = nb.y + (nb.air ? nb.vy * ea + 0.5 * GRAV * ea * ea * (nb.vy < MAXF ? 1 : 0) : 0);
+      // 걷다가 발이 한 장면만 떨어져도 '떨어지는 중'으로 예측해 땅속에 묻혔다 나오던 것 → 두 번 연속 공중일 때만 위아래 예측, 그것도 짧게
+      const pb = P.buf.length > 1 ? P.buf[P.buf.length - 2] : null, air = nb.air && pb && pb.air;
+      const ea = air ? Math.min(age, 0.08) : 0;
+      let gx = nb.x + nb.vx * age, gy = nb.y + (air ? nb.vy * ea + 0.5 * GRAV * ea * ea * (nb.vy < MAXF ? 1 : 0) : 0);
       // 예측한 자리가 벽·땅 속이면 안 들어가게(떨어지던 친구가 땅속에 들어갔다 올라오는 것처럼 보이던 것)
       const free = !boxInTiles(nb.x, nb.y, P);     // 받은 자리 자체가 벽 속이면(내 화면 문·발판이 조금 다를 때) 건드리지 않음
       if(free && boxInTiles(gx, nb.y, P)) gx = nb.x;
@@ -926,7 +928,7 @@ function tick(dt){
     }
     // 위치는 0.08초마다 오므로 그 사이는 속도로 앞으로 예측(최대 0.12초) → 뚝뚝 끊기지 않게
     const age = Math.min(0.25, Math.max(0, (performance.now() - (P.seen || 0)) / 1000));
-    const ex = P.tx + (P.rvx || 0) * age, ey = P.ty + (P.anim === 2 ? (P.rvy || 0) * age + 0.5 * GRAV * age * age * (P.rvy < MAXF ? 1 : 0) : 0);
+    const ex = P.tx + (P.rvx || 0) * age, ey = P.ty;
     if(Math.abs(P.tx - P.x) > 160 || Math.abs(P.ty - P.y) > 160){ P.x = P.tx; P.y = P.ty; }
     else { const k2 = Math.min(1, dt * 18); P.x += (ex - P.x) * k2; P.y += (ey - P.y) * k2; }
     const rl = P.lift != null && P.lift >= 0 && G.lifts && G.lifts[P.lift];
