@@ -57,6 +57,8 @@ const MYID = localStorage.pp_pid || (localStorage.pp_pid = 'p' + Math.random().t
 let fdb = null, tOff = 0;
 function db(){
   if(!fdb){
+    // 한 번 웹소켓이 끊긴 기기는 다음부터 느린 방식(롱폴링)으로 시작함 → 매번 빠른 방식부터 다시 시도
+    try{ Object.keys(localStorage).forEach(k => { if(/previous_websocket_failure/.test(k)) localStorage.removeItem(k); }); }catch(e){}
     firebase.initializeApp(firebaseConfig);
     fdb = firebase.database();
     fdb.ref('.info/serverTimeOffset').on('value', s => tOff = s.val() || 0);
@@ -263,8 +265,12 @@ function onPos(all){
       // 받은 위치를 '보낸 시각'과 함께 모아 둠 → 조금 늦게(와이파이가 들쭉날쭉한 만큼) 이어서 그려 부드럽게
       if(P.bufRun !== a[0]){ P.buf = []; P.lates = []; P.bufRun = a[0]; P.delay = null; }
       const B = P.buf || (P.buf = []), L = P.lates || (P.lates = []), ts = now() - lt;
-      if(!B.length || ts > B[B.length - 1].t){ B.push({t: ts, rcv: now(), lt, x: a[1], y: a[2], vx: P.rvx, vy: P.rvy, air: P.anim === 2}); if(B.length > 16) B.shift(); }
-      L.push(lt); if(L.length > 40) L.shift();
+      // 친구 하나가 움직이면 모둠 위치가 한꺼번에 다시 옴 → 멈춰 있던 친구의 옛 위치는 '늦음'으로 세지 않음(새 위치만)
+      if(!B.length || ts > B[B.length - 1].t){
+        const pv = B[B.length - 1]; if(pv && (pv.vx || pv.air)){ const g = now() - pv.rcv; (P.gaps || (P.gaps = [])).push(g); if(P.gaps.length > 150) P.gaps.shift(); }
+        B.push({t: ts, rcv: now(), lt, x: a[1], y: a[2], vx: P.rvx, vy: P.rvy, air: P.anim === 2}); if(B.length > 16) B.shift();
+        L.push(lt); if(L.length > 40) L.shift();
+      }
       late = Math.max(0, Math.min(250, lt));
     } else P.buf = null;
     P.seen = performance.now() - late;
@@ -1618,10 +1624,16 @@ function netStat(dt){
   try{
     const fr = NS.fr.slice().sort((a, b) => a - b), avg = fr.reduce((a, b) => a + b, 0) / (fr.length || 1);
     const slow = fr.length ? fr[Math.floor(fr.length * 0.95)] : 0;      // 느린 쪽 5% 장면
-    let late = 0; Object.values(G.players).forEach(P => { if(!P.local && P.lates && P.lates.length) late = Math.max(late, Math.max(...P.lates)); });
+    // late: 친구 위치가 늦게 온 정도(시계 차이 뺌, 가장 늦은 친구의 중간값) · gap: 친구 새 위치 사이 간격(움직일 때만, 0.07초면 정상) 중간/나쁠 때(95%)/최대
+    let late = 0, gaps = [];
+    Object.values(G.players).forEach(P => { if(P.local || !P.lates || !P.lates.length) return;
+      const ls = P.lates.slice().sort((a, b) => a - b), mn = ls[0], md = ls[ls.length >> 1] - (mn > 80 ? mn - 80 : mn < 0 ? mn : 0); late = Math.max(late, md);
+      if(P.gaps) gaps = gaps.concat(P.gaps.filter(g => g < 3000)); P.gaps = []; });
+    gaps.sort((a, b) => a - b);
+    const gq = q => gaps.length ? Math.round(gaps[Math.min(gaps.length - 1, Math.floor(gaps.length * q))]) : null;
     const me = rankList().find(r => r.id === MYID);
     R(`rooms/${G.room}/net/${MYID}`).set({team: G.team || 0, n: me ? me.n || '' : '', ping: Math.round(G.ping || 0), pmax: Math.round(Math.max(0, ...(G.pings || [0]))),
-      fps: Math.round(1 / (avg || 1/60)), fps5: Math.round(1 / (slow || 1/60)), lp: G.lp ? 1 : 0, late: Math.round(late), lod: window.PPMotion && PPMotion._lod ? PPMotion._lod() : null,
+      fps: Math.round(1 / (avg || 1/60)), fps5: Math.round(1 / (slow || 1/60)), lp: G.lp ? 1 : 0, late: Math.round(late), gap: gq(0.5), gap95: gq(0.95), gmax: gq(1), v: 'rm48', lod: window.PPMotion && PPMotion._lod ? PPMotion._lod() : null,
       stage: G.stage, at: now(), ua: (navigator.userAgent.match(/(CrOS|Windows NT [\d.]+|Android [\d.]+|iPad|iPhone|Mac OS X)/) || ['?'])[0]});
     NS.fr.length = 0;
   }catch(e){}
