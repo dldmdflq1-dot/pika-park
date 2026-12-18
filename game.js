@@ -880,18 +880,14 @@ function tick(dt){
   Object.values(G.players).forEach(P => {
     if(P.local) return;
     const ox = P.x, oy = P.y;
-    if(P.buf && P.buf.length && P.lates && P.lates.length){
-      // 늦게 그릴 시간 = 최근 위치들이 늦게 온 정도(두 번째로 늦은 것) + 0.025초 → 그 시각의 위치를 앞뒤로 이어서 계산
-      const L = P.lates.slice().sort((p, q) => q - p), want = Math.min(600, L[0] + 30);
-      P.delay = P.delay == null ? want : P.delay + (want - P.delay) * Math.min(1, dt * (want > P.delay ? 4 : 0.7));
-      const B = P.buf, rt = now() - P.delay;
-      let i = B.length - 1; while(i > 0 && B[i].t > rt) i--;
-      const a0 = B[i], b0 = B[i + 1]; let gx, gy;
-      if(b0 && rt >= a0.t){ const q = (rt - a0.t) / Math.max(1, b0.t - a0.t); gx = a0.x + (b0.x - a0.x) * q; gy = a0.y + (b0.y - a0.y) * q; }
-      else if(rt < a0.t){ gx = a0.x; gy = a0.y; }
-      else { const e = Math.min(0.15, (rt - a0.t) / 1000); gx = a0.x + a0.vx * e; gy = a0.y + (a0.air ? a0.vy * e + 0.5 * GRAV * e * e * (a0.vy < MAXF ? 1 : 0) : 0); }
+    if(P.buf && P.buf.length){
+      // 2026-12-18 수업: 늦춰 그리면 부드럽지만 친구가 실제보다 3칸쯤 뒤에 보여 협동이 어긋남 →
+      // 가장 최근 위치 + (보낸 뒤 지난 시간 × 속도)로 '지금 있을 자리'를 예측해서 그림(최대 0.25초까지만 예측)
+      const nb = P.buf[P.buf.length - 1], age = Math.min(0.25, Math.max(0, (now() - nb.t) / 1000));
+      const ea = nb.air ? Math.min(age, 0.15) : age;
+      const gx = nb.x + nb.vx * age, gy = nb.y + (nb.air ? nb.vy * ea + 0.5 * GRAV * ea * ea * (nb.vy < MAXF ? 1 : 0) : 0);
       if(Math.abs(gx - P.x) > 160 || Math.abs(gy - P.y) > 160){ P.x = gx; P.y = gy; }
-      else { const k3 = Math.min(1, dt * 30); P.x += (gx - P.x) * k3; P.y += (gy - P.y) * k3; }
+      else { const k3 = Math.min(1, dt * 20); P.x += (gx - P.x) * k3; P.y += (gy - P.y) * k3; }
       const rl = P.lift != null && P.lift >= 0 && G.lifts && G.lifts[P.lift];
       if(rl && Math.abs(P.y + PH - rl.y) < 40) P.y = rl.y - PH;
       P.dx = P.x - ox; P.dy = P.y - oy;
@@ -1572,11 +1568,30 @@ function loop(t){
   if(!running) return;
   const dt = Math.min(0.1, (t - lastT) / 1000 || 0);
   lastT = t; acc += dt;
+  netStat(dt);
   let n = 0;
   while(acc >= STEP && n < 6){ tick(STEP); acc -= STEP; n++; }
   if(n >= 6) acc = 0;
   render(t);
   requestAnimationFrame(loop);
+}
+// 📊 렉 원인 찾기용: 10초마다 내 기기 상태를 서버에 남김(인터넷 속도·화면 속도·느린 연결·친구 위치가 늦게 온 정도)
+const NS = {fr: [], at: 0};
+function netStat(dt){
+  if(dt > 0) { NS.fr.push(dt); if(NS.fr.length > 600) NS.fr.shift(); }
+  const t = performance.now();
+  if(G.mode === 'solo' || !G.room || !fdb || t - NS.at < 10000) return;
+  NS.at = t;
+  try{
+    const fr = NS.fr.slice().sort((a, b) => a - b), avg = fr.reduce((a, b) => a + b, 0) / (fr.length || 1);
+    const slow = fr.length ? fr[Math.floor(fr.length * 0.95)] : 0;      // 느린 쪽 5% 장면
+    let late = 0; Object.values(G.players).forEach(P => { if(!P.local && P.lates && P.lates.length) late = Math.max(late, Math.max(...P.lates)); });
+    const me = rankList().find(r => r.id === MYID);
+    R(`rooms/${G.room}/net/${MYID}`).set({team: G.team || 0, n: me ? me.n || '' : '', ping: Math.round(G.ping || 0), pmax: Math.round(Math.max(0, ...(G.pings || [0]))),
+      fps: Math.round(1 / (avg || 1/60)), fps5: Math.round(1 / (slow || 1/60)), lp: G.lp ? 1 : 0, late: Math.round(late), lod: window.PPMotion && PPMotion._lod ? PPMotion._lod() : null,
+      stage: G.stage, at: now(), ua: (navigator.userAgent.match(/(CrOS|Windows NT [\d.]+|Android [\d.]+|iPad|iPhone|Mac OS X)/) || ['?'])[0]});
+    NS.fr.length = 0;
+  }catch(e){}
 }
 function startLoop(){
   if(running) return;

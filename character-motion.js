@@ -437,5 +437,5 @@ function extraFront(g,P,m,G,x,y,t,k){
   else if(P.char===7){const Q=m.rideQ;if(Q&&m.rideT>.3){const qx=x+(Q.x-P.x),qy=y+(Q.y-P.y),ph=(t+(P.slot||0)*91)%1200;if(ph<300){const sd=Math.floor(t/50);bolt(g,x,y-6,qx,qy+4,sd,5,2,1,1);popText(g,'!',qx+12,qy-6,1,'#e5484d',15);}popText(g,'헤헤',x+16,y-44,.6+.4*Math.sin(t/150),'#2a8f40',11);}}
 }
 
-window.PPMotion={init,begin,draw,celebrate,top,_meteors:meteors,_state:P=>states.get(P)};   // _로 시작하는 것은 시험용
+window.PPMotion={init,begin,draw,celebrate,top,_lod:()=>LOD,_meteors:meteors,_state:P=>states.get(P)};   // _로 시작하는 것은 시험용
 })();
