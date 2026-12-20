@@ -461,7 +461,7 @@ function tileSolid(tx, ty, forBox, P){
   if(k === 12 || k === 14) return true;
   if(k === 13) return !!forBox;
   if(k === 11) return forBox || !P || whoId(lv.whoAt[ty*lv.W + tx]) !== P.id;   // 번호 전용 벽: 그 번호 친구만 지나감
-  if(k === 15) return forBox || !P || (G.st.key === P.id && !G.st.open);   // 🔑 벽: 열쇠 든 친구만 막힘(상자도 막힘)
+  if(k === 15) return forBox || !P || (G.st.key === P.id && !G.st.open && !P.nkIn);   // 🔑 벽: 열쇠 든 친구만 막힘(상자도 막힘)
   return false;
 }
 function solidsFor(o, isBox){
@@ -549,15 +549,32 @@ function nearWall(P){                 // 🔑 벽 바로 옆에 서 있나
   const ty = Math.floor((P.y + PH/2) / T);
   return [Math.floor((P.x - 4) / T), Math.floor((P.x + PW + 4) / T)].some(tx => lv.kind[ty*lv.W + tx] === 15);
 }
+function inKeyWall(Q){                // 🔑 벽 칸에 몸이 조금이라도 겹쳐 있나
+  const lv = G.lv; if(!lv || !lv.nokey) return false;
+  for(let ty = Math.floor(Q.y / T); ty <= Math.floor((Q.y + PH - 1) / T); ty++)
+    for(let tx = Math.floor(Q.x / T); tx <= Math.floor((Q.x + PW - 1) / T); tx++) if(lv.kind[ty*lv.W + tx] === 15) return true;
+  return false;
+}
+// 2026-12-20: 벽에 겹쳐 선 채 열쇠를 받으면 벽에 끼지 않고 문 쪽으로 저절로 걸어 나옴(다 나오면 그때부터 벽이 막음)
+function keyWallExit(P, dt){
+  if(!G.lv.nokey) return 0;
+  const hold = G.st.key === P.id && !G.st.open, inW = inKeyWall(P);
+  if(hold && !P.nkHad && inW){ P.nkIn = true; P.nkT = 0; }
+  if(!hold || !inW) P.nkIn = false;
+  P.nkHad = hold;
+  if(!P.nkIn || (P.nkT += dt) > 1.5) return 0;      // 친구가 막고 있으면 1.5초 뒤엔 직접 움직이게
+  const wx = G.lv.nokey[0] % G.lv.W * T;
+  return G.lv.door && G.lv.door.x < wx ? -1 : 1;
+}
 function passKey(P, inp){              // 무거운 열쇠·🔑 벽 맵: 든 친구가 ↓ 를 누르면 붙어 있는 친구에게 넘김
   if(!G.lv || G.st.key !== P.id || G.st.open || !(G.lv.def.heavyKey || G.lv.nokey)) return;
   const wall = nearWall(P);
   if(wall && !P.nkHint){ P.nkHint = true; if(P.local) toast('🔑 열쇠를 들고는 이 벽을 못 지나가요! 벽 너머 친구에게 ↓ 로 건네줘요'); }
   // 🔑 벽 너머(한 칸 떨어진) 친구에게도 건넬 수 있음
-  const across = Q => wall && Math.abs((P.y + PH) - (Q.y + PH)) <= 10 && Math.max(0, Math.max(P.x, Q.x) - Math.min(P.x + PW, Q.x + PW)) <= T + 10;
-  // 🔑 벽 칸 안에 서 있는 친구는 받는 순간 벽에 끼어 밀려나므로 건네지 않음
-  const inWall = Q => { const lv = G.lv; if(!lv.nokey) return false; for(let ty = Math.floor(Q.y / T); ty <= Math.floor((Q.y + PH - 1) / T); ty++) for(let tx = Math.floor(Q.x / T); tx <= Math.floor((Q.x + PW - 1) / T); tx++) if(lv.kind[ty*lv.W + tx] === 15) return true; return false; };
-  const near = Object.values(G.players).find(Q => Q !== P && !Q.inDoor && !inWall(Q) && (touching(P, Q) || across(Q)));
+  const across = Q => wall && Math.abs((P.y + PH) - (Q.y + PH)) <= 10 && Math.max(0, Math.max(P.x, Q.x) - Math.min(P.x + PW, Q.x + PW)) <= T + 24;
+  // 벽에 겹쳐 서 있는 친구도 받을 수 있음(keyWallExit가 문 쪽으로 빼 줌). 벽 앞에서는 같은 쪽 친구보다 벽에 겹치거나 건너편에 있는 친구에게 먼저
+  const wx = G.lv.nokey ? G.lv.nokey[0] % G.lv.W * T : 0, beyond = Q => G.lv.nokey && (inKeyWall(Q) || (Q.x > wx) !== (P.x > wx)) ? 1 : 0;
+  const near = Object.values(G.players).filter(Q => Q !== P && !Q.inDoor && (touching(P, Q) || across(Q))).sort((a, b) => beyond(b) - beyond(a))[0];
   if(near && !P.passHint && G.st.kt && now() - G.st.kt > 20000){ P.passHint = true; if(P.local) toast('🤔 친구한테 딱 붙어서 ↓ 를 눌러 볼까?'); }   // 20초 동안 못 찾으면 살짝 알려 줌
   if(!near) P.passHint = false;
   if(!inp.down || !near || performance.now() - (G.passT || 0) < 700) return;
@@ -590,6 +607,7 @@ function stepPlayer(P, dt){
     if(inp.down) enterDoor(P.id, false);
     return;
   }
+  const nkDir = keyWallExit(P, dt);
   unbury(P);
   const o = {x: P.x, y: P.y, w: PW, h: PH, P};
   const sol = solidsFor(o, false);
@@ -601,7 +619,7 @@ function stepPlayer(P, dt){
   unstick(o, sol.filter(r => r.ref));
   const surf = P.ground ? underFeet(P) : {};
   if(surf.conv) moveAxis(o, surf.conv * 75 * dt, 'x', sol);
-  const target = inp.dir * SPD;
+  const target = (nkDir || inp.dir) * SPD;
   const acc = (P.ground ? (surf.ice ? 320 : ACC_G) : ACC_A) * dt;
   P.vx = Math.abs(target - P.vx) <= acc ? target : P.vx + Math.sign(target - P.vx) * acc;
   if(inp.dir) P.f = inp.dir;
