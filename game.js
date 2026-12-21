@@ -177,13 +177,15 @@ function syncPlayers(){
     keep[r.id] = 1;
     let P = G.players[r.id];
     if(!P && r.id === MYID && G._mine && G._mine.run === G.run){ P = G.players[r.id] = G._mine; }   // 잠깐 끊겼다 돌아오면 그 자리 그대로
+    if(!P && G.gone && G.gone[r.id] && G.gone[r.id].run === G.run && r.id !== MYID){ P = G.players[r.id] = G.gone[r.id]; P.buf = null; }   // 친구가 돌아오면 사라졌던 자리에서 다시
     if(!P){
       P = G.players[r.id] = makePlayer(r.id, r.slot, r.n, G.local.includes(r.id));
       placeAtSpawn(P);
     }
     P.slot = r.slot; P.name = r.n; P.char = r.char;
   });
-  Object.keys(G.players).forEach(id => { if(!keep[id]){ if(id === MYID) G._mine = Object.assign(G.players[id], {run: G.run}); delete G.players[id]; } });
+  G.gone = G.gone || {};
+  Object.keys(G.players).forEach(id => { if(!keep[id]){ if(id === MYID) G._mine = Object.assign(G.players[id], {run: G.run}); else G.gone[id] = Object.assign(G.players[id], {run: G.run}); delete G.players[id]; } });
   G.host = G.mode === 'solo' || (list.length && list[0].id === MYID);
 }
 
@@ -240,8 +242,9 @@ function onSt(st){
 }
 
 function onSlots(s){
-  G.slots = {};
-  if(s) Object.keys(s).forEach(k => { if(s[k] && s[k].id) G.slots[k] = s[k]; });
+  G.slots = {}; G.ghosts = {};
+  // 2026-12-22: 와이파이가 잠깐 끊기면 서버가 자리를 지워 친구 화면에서 캐릭터가 사라지던 것 → 자리는 두고 off(끊긴 시각)만 표시, 돌아오면 그대로
+  if(s) Object.keys(s).forEach(k => { if(s[k] && s[k].id){ if(s[k].off) G.ghosts[s[k].id] = s[k]; else G.slots[k] = s[k]; } });
   syncPlayers();
   Object.values(G.players).forEach(P => P.inDoor = !!(G.st.in && G.st.in[P.id]));
   updateHud();
@@ -1407,6 +1410,10 @@ function render(t){
       g.beginPath(); g.moveTo(ax, ay); g.quadraticCurveTo((ax + bx)/2, (ay + by)/2 + sag, bx, by); g.stroke();
     }
   }
+  Object.keys(G.ghosts || {}).forEach(id => { const Q = G.gone && G.gone[id]; if(!Q || Q.run !== G.run || Q.inDoor || now() - (G.ghosts[id].off || 0) > 90000) return;
+    g.globalAlpha = .45; g.font = 'bold 13px Galmuri, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#1f2340'; g.fillText('📡 ' + (Q.name || '') + ' 연결 중…', Q.x + PW/2, Q.y - 10);
+    g.fillStyle = '#9ca3af'; roundRect(g, Q.x, Q.y, PW, PH, 6); g.fill(); g.globalAlpha = 1; });
   const ppPush = new Set();
   if(window.PPMotion) G.boxes.forEach(b => { for(const d of [1,-1]) pushers(b,d).forEach(x => ppPush.add(x.P)); });
   sorted.forEach(P => {
@@ -1730,8 +1737,6 @@ function onlineBackend(room, team){
   return {
     start(){
       on('st', onSt); on('s', onSlots); on('p', onPos); on('w', onWorld); on('jc', onJc); on('sj', onSj);
-      const pr = R(base + 'p/' + MYID);
-      pr.onDisconnect().remove();
       R(base + 'st/in/' + MYID).onDisconnect().remove();
     },
     stop(){ offs.forEach(r => r.off()); },
@@ -1903,6 +1908,8 @@ async function findRoom(){
   $('#teamPick').innerHTML = `<p class="sub">우리 모둠을 골라요</p><div class="teams">${
     Array.from({length: info.teams}, (_, i) => i + 1).map(k => `<button class="teamBtn" data-k="${k}" style="--c:${TEAM_COL[(k-1) % TEAM_COL.length]}">${k}모둠<small>${counts[k]}명</small></button>`).join('')}</div>`;
   $('#teamPick').querySelectorAll('.teamBtn').forEach(b => b.onclick = () => joinRoom(code, +b.dataset.k, info));
+  const mine = (await R(`rooms/${code}/lock/${MYID}`).once('value')).val();
+  if(mine){ showTeamOnly(mine); msg(`${mine}모둠으로 들어가요 (모둠은 선생님만 바꿀 수 있어요)`); }
 }
 function msg(s){ const m = $('#msg'); if(m) m.textContent = s; }
 
@@ -1910,19 +1917,35 @@ async function claimSlot(code, team, name, max){
   let mine = null;
   const res = await R(`rooms/${code}/t/${team}/s`).transaction(cur => {
     cur = cur || {};
-    for(const k of Object.keys(cur)) if(cur[k] && cur[k].id === MYID){ mine = +k; cur[k].n = name; cur[k].char = chosenChar; return cur; }
-    for(let k = 0; k < (max || MAX_SLOTS); k++) if(!cur[k]){ mine = k; cur[k] = {id: MYID, n: name, char: chosenChar}; return cur; }
+    for(const k of Object.keys(cur)) if(cur[k] && cur[k].id === MYID){ mine = +k; cur[k].n = name; cur[k].char = chosenChar; delete cur[k].off; return cur; }
+    const free = k => !cur[k] || (cur[k].off && now() - cur[k].off > 90000);    // 끊긴 지 1분 반 넘은 자리는 빈자리
+    for(let k = 0; k < (max || MAX_SLOTS); k++) if(free(k)){ mine = k; cur[k] = {id: MYID, n: name, char: chosenChar}; return cur; }
     mine = null; return;
   });
   if(!res || !res.committed || mine == null) return null;
-  R(`rooms/${code}/t/${team}/s/${mine}`).onDisconnect().remove();
+  R(`rooms/${code}/t/${team}/s/${mine}/off`).onDisconnect().set(TS());
   return mine;
 }
 
 let infoRef = null;
+// 2026-12-22: 수업 방은 처음 고른 모둠에 묶임(선생님이 옮겨 줄 때만 바뀜). 기기(MYID)와 이름 둘 다로 기억
+const nameKey = n => 'n' + Array.from(String(n).trim()).map(c => c.codePointAt(0).toString(36)).join('_').slice(0, 300);
+async function lockTeam(code, team, name){
+  let got = null;
+  await R(`rooms/${code}/lock/${MYID}`).transaction(cur => { if(cur && cur !== team){ got = cur; return; } return team; });
+  if(got) return got;
+  const nk = nameKey(name);
+  await R(`rooms/${code}/lockN/${nk}`).transaction(cur => { if(cur && cur.t !== team && cur.id !== MYID){ got = cur.t; return; } return {t: team, id: MYID}; });
+  if(got){ R(`rooms/${code}/lock/${MYID}`).remove(); return got; }
+  return team;
+}
 async function joinRoom(code, team, info){
   const name = nameVal() || localStorage.pp_name || '친구';
   const friend = info.mode === 'friend', max = friend ? 4 : MAX_SLOTS;
+  if(!friend){
+    const lt = await lockTeam(code, team, name);
+    if(lt !== team){ msg(`${lt}모둠에 이미 들어갔어요. 모둠은 선생님만 바꿀 수 있어요 🙏`); return showTeamOnly(lt); }
+  }
   const slot = await claimSlot(code, team, name, max);
   if(slot == null) return msg(friend ? '친구 방이 꽉 찼어요(4명)' : `이 모둠은 자리가 꽉 찼어요(${MAX_SLOTS}명)`);
   localStorage.pp_room = code; localStorage.pp_team = team;
@@ -1935,6 +1958,29 @@ async function joinRoom(code, team, info){
   infoRef = R(`rooms/${code}/info`);
   infoRef.on('value', s => onInfo(s.val()));
   watchConn(code, team, name, max);
+  if(!friend) watchMove(code, info);
+}
+function showTeamOnly(k){
+  const tp = $('#teamPick'); if(!tp) return;
+  tp.querySelectorAll('.teamBtn').forEach(b => { if(+b.dataset.k !== k){ b.disabled = true; b.style.opacity = .3; } });
+}
+// 선생님이 다른 모둠으로 옮기면 저절로 그 모둠으로
+let moveRef = null;
+function watchMove(code, info){
+  if(moveRef) moveRef.off();
+  moveRef = R(`rooms/${code}/lock/${MYID}`);
+  moveRef.on('value', async s => {
+    const k = s.val();
+    if(!k || G.room !== code || k === G.team || G._moving) return;
+    G._moving = true;
+    try{
+      await Promise.all([R(`rooms/${code}/t/${G.team}/s/${G.slotK}`).remove(), R(`rooms/${code}/t/${G.team}/p/${MYID}`).remove(), R(`rooms/${code}/t/${G.team}/st/in/${MYID}`).remove()]);
+      if(B) B.stop();
+      G.players = {}; G.gone = {}; G._mine = null; G.run = -1; G.stage = null;
+      await joinRoom(code, k, info);
+      toast(`선생님이 ${k}모둠으로 옮겨 줬어요`);
+    } finally { G._moving = false; }
+  });
 }
 // 인터넷이 잠깐 끊기면 서버가 내 자리를 지움 → 다시 연결되면 자리를 되찾아 캐릭터가 사라지지 않게
 let connRef = null;
@@ -1950,8 +1996,8 @@ function watchConn(code, team, name, max){
     if(slot == null){ toast('다시 연결됐지만 자리가 꽉 찼어요'); return; }
     G.slotK = slot;
     const base = `rooms/${code}/t/${team}/`;
-    R(base + 'p/' + MYID).onDisconnect().remove();
     R(base + 'st/in/' + MYID).onDisconnect().remove();
+    G.lastPos = null;                      // 내 위치 바로 다시 보내기(친구 화면에서 제자리로)
     toast('다시 연결됐어요');
   });
 }
@@ -1963,11 +2009,10 @@ function onInfo(info){
     running = false;
     return;
   }
-  G.paused = !!info.pause;
+  G.infoPause = !!info.pause; pauseTick();
   G.hintAfter = info.hint == null ? 0 : info.hint;
   G.skips = info.skips || 0; updateSkipBtn();
   G.courseDiff = flowOf(info.course || '본편');
-  $('#pauseBox').hidden = !G.paused;
   if(info.state === 'lobby'){ showLobby(info); return; }
   if(info.state === 'end'){ openGame(); showEnd(); return; }
   $('#endBox').hidden = true;
@@ -2264,6 +2309,11 @@ function tickTimes(){
   });
 }
 setInterval(tickTimes, 5000);
+setInterval(() => {                    // 모둠 멈춤 남은 초 · 다 되면 버튼 되돌림
+  let redraw = false;
+  document.querySelectorAll('#teacher .pzLeft').forEach(el => { const l = Math.ceil((+el.dataset.pu - now()) / 1000); if(l <= 0) redraw = true; else el.textContent = l + '초'; });
+  if(redraw && TC.info) drawTeacher();
+}, 1000);
 function studentUrl(){ return location.origin + location.pathname + '?room=' + TC.room; }
 function drawTeacher(){
   const I = TC.info; if(!I) return;
@@ -2290,17 +2340,17 @@ function drawTeacher(){
     </div>
     ${state === 'end' ? `<div class="endTv"><div class="big">🏁 최종 순위</div>${rankingHtml(I, TC.t, 0)}</div>` : ''}
     <div class="tGrid">${Array.from({length: I.teams}, (_, i) => i + 1).map(k => {
-      const tk = TC.t[k] || {}, st = tk.st || {}, mem = Object.keys(tk.s || {}).sort((a, b) => a - b).map(sk => ({slot: +sk, n: tk.s[sk].n}));
+      const tk = TC.t[k] || {}, st = tk.st || {}, mem = Object.keys(tk.s || {}).filter(sk => tk.s[sk] && !(tk.s[sk].off && now() - tk.s[sk].off > 90000)).sort((a, b) => a - b).map(sk => ({slot: +sk, n: tk.s[sk].n, id: tk.s[sk].id, off: !!tk.s[sk].off}));
       const idx = c.indexOf(st.stage), L = LV[st.stage];
       const where = state === 'lobby' ? '기다리는 중' : st.done ? '🎉 모두 클리어!' : L ? `<b>${stepName(st.stage, I.course || '본편')}</b>${L.diff === '프롤로그' ? '' : '/' + (L.diff === '본편' ? bonN(I.course || '본편') : c.filter(j => LV[j].diff === L.diff).length)} · ${esc(L.name)}` : '-';
       const inN = Object.keys(st.in || {}).length;
       return `<div class="tCard${TC.mini && TC.big === k ? ' tBig' : ''}" style="--c:${TEAM_COL[(k-1) % TEAM_COL.length]}">
         <div class="tTop"><b>${k}모둠</b><span>${mem.length}명</span></div>
-        <div class="tMem">${mem.map(m => `<span class="chip" style="--c:${COLORS[m.slot % COLORS.length].c}">${m.slot + 1} ${esc(m.n)}</span>`).join('') || '<span class="sub">아직 없음</span>'}</div>
+        <div class="tMem">${mem.map(m => `<span class="chip" data-mv="${esc(m.id)}" data-from="${k}" title="누르면 다른 모둠으로 옮기기" style="cursor:pointer;--c:${COLORS[m.slot % COLORS.length].c}${m.off ? ';opacity:.45' : ''}">${m.off ? '📡 ' : ''}${m.slot + 1} ${esc(m.n)}</span>`).join('') || '<span class="sub">아직 없음</span>'}</div>
         ${TC.mini && state === 'play' ? `<canvas class="tMini" data-k="${k}" width="${TC.big === k ? 720 : 300}" height="${TC.big === k ? 408 : 170}" title="누르면 크게·작게"></canvas>` : ''}
         <div class="tWhere">${where}</div>
         <div class="tMeta">💥 ${st.deaths || 0} · 🎟 ${skipLeft(st, I.skips)}장${state === 'play' ? ` <button class="mini" data-tb="${k}" title="이 모둠에 스킵권 1장 더">+1</button>` : ''}${st.key ? ' · 🔑' : ''}${st.open ? ` · 🚪 ${inN}/${mem.length}` : ''}${state === 'play' && !st.done && st.t0 ? ` · <span class="tTime" data-t0="${st.t0}"></span>` : ''}</div>
-        ${state === 'play' && !st.done ? `<button class="mini" data-skip="${k}">⏭ 다음 맵</button> ${st.hu === st.stage ? '<span class="sub">💡 공략 열림</span>' : `<button class="mini" data-hint="${k}">💡 공략 열기</button>`}` : ''}
+        ${state === 'play' && !st.done ? `<button class="mini" data-pz="${k}">${st.pu === true || (st.pu && now() < st.pu) ? `▶ 멈춤 풀기${st.pu === true ? '' : ' (<span class="pzLeft" data-pu="' + st.pu + '"></span>)'}` : '⏸ 멈춤'}</button> <button class="mini" data-skip="${k}">⏭ 다음 맵</button> ${st.hu === st.stage ? '<span class="sub">💡 공략 열림</span>' : `<button class="mini" data-hint="${k}">💡 공략 열기</button>`}` : ''}
       </div>`;
     }).join('')}</div></div>`;
   const q = $('#qrSmall');
@@ -2323,6 +2373,8 @@ function drawTeacher(){
   on('#tBack', () => R(`rooms/${TC.room}/info/state`).set('play'));
   on('#tNew', () => { localStorage.removeItem('pp_troom'); TC.refs.forEach(r => r.off()); TC.refs = []; teacherHome(); });
   $('#teacher').querySelectorAll('[data-skip]').forEach(b => b.onclick = () => teacherSkip(+b.dataset.skip));
+  $('#teacher').querySelectorAll('[data-pz]').forEach(b => b.onclick = () => teacherPause(+b.dataset.pz));
+  $('#teacher').querySelectorAll('[data-mv]').forEach(b => b.onclick = () => teacherMove(b.dataset.mv, +b.dataset.from, b.textContent.trim()));
   $('#teacher').querySelectorAll('[data-tb]').forEach(b => b.onclick = () => R(`rooms/${TC.room}/t/${b.dataset.tb}/st/tb`).transaction(v => (v || 0) + 1));
   on('#tTicket', () => R(`rooms/${TC.room}/info/skips`).transaction(v => (v || 0) + 1));
   $('#teacher').querySelectorAll('[data-hint]').forEach(b => b.onclick = () => teacherHint(+b.dataset.hint));
@@ -2367,6 +2419,35 @@ function teacherHint(k){              // 이 모둠의 지금 맵 공략을 바�
   const st = (TC.t[k] || {}).st;
   if(!st || st.done || st.stage == null) return;
   R(`rooms/${TC.room}/t/${k}/st/hu`).set(st.stage);
+}
+async function teacherMove(id, from, label){
+  const v = prompt(`${label} 학생을 몇 모둠으로 옮길까요? (1~${TC.info.teams})`, '');
+  const k = parseInt(v, 10); if(!k || k < 1 || k > TC.info.teams || k === from) return;
+  const s = (TC.t[from] && TC.t[from].s) || {}, sk = Object.keys(s).find(x => s[x] && s[x].id === id), n = sk != null ? s[sk].n : '';
+  const up = {};
+  up[`lock/${id}`] = k;
+  if(n) up[`lockN/${nameKey(n)}`] = {t: k, id};
+  if(sk != null && s[sk].off){ up[`t/${from}/s/${sk}`] = null; up[`t/${from}/p/${id}`] = null; }   // 끊긴 학생은 자리만 비워 둠(돌아오면 새 모둠으로)
+  await R(`rooms/${TC.room}`).update(up);
+}
+// ───────── 모둠별 일시정지(2026-12-22): st.pu = 풀리는 시각(서버 시계) 또는 true(선생님이 풀 때까지) ─────────
+function pauseTick(){
+  const pu = G.mode === 'class' && G.st && G.st.pu, team = pu === true || (pu && now() < pu);
+  G.paused = !!G.infoPause || !!team;
+  const box = $('#pauseBox'); if(!box) return;
+  box.hidden = !G.paused; if(!G.paused) return;
+  const txt = G.infoPause ? '⏸ 선생님이 잠깐 멈췄어요' : pu === true ? '⏸ 선생님이 우리 모둠을 멈췄어요' : `⏸ 우리 모둠 ${Math.ceil((pu - now()) / 1000)}초 멈춤`;
+  const b = box.querySelector('.big'); if(b && b.textContent !== txt) b.textContent = txt;
+}
+setInterval(pauseTick, 250);
+function teacherPause(k){
+  const st = (TC.t[k] || {}).st; if(!st) return;
+  const pu = st.pu, on = pu === true || (pu && now() < pu);
+  if(on) return R(`rooms/${TC.room}/t/${k}/st/pu`).remove();
+  const v = prompt(`${k}모둠을 몇 초 멈출까요? (비우면 다시 누를 때까지)`, '30');
+  if(v === null) return;
+  const n = parseInt(v, 10);
+  R(`rooms/${TC.room}/t/${k}/st/pu`).set(n > 0 ? now() + n * 1000 : true);
 }
 function teacherSkip(k){
   R(`rooms/${TC.room}/t/${k}/st`).transaction(cur => {
