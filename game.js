@@ -991,8 +991,8 @@ function send(){
     // 0.066초마다 보냄. 끝에 보낸 시각(서버 시계)을 붙여, 받는 쪽이 들쭉날쭉한 만큼만 조금 늦춰 부드럽게 이어 그림
     // 2026-12-18: '앞 것이 서버에 닿은 뒤에만 보내기'는 느린 와이파이에서 1초 3~5번으로 줄어 더 끊겨서 뺌(5개 넘게 밀릴 때만 잠깐 쉼)
     if(s !== G.lastPos && t - G.lastPosT > 66 && G.posBusy < 5){
-      G.lastPos = s; G.lastPosT = t; G.posBusy++;
-      const done = () => { G.posBusy = Math.max(0, G.posBusy - 1); };
+      G.lastPos = s; G.lastPosT = t; G.posBusy++; if(!G.waitSince) G.waitSince = t;
+      const done = () => { G.posBusy = Math.max(0, G.posBusy - 1); G.waitSince = G.posBusy > 0 ? performance.now() : 0; };
       const p = B.sendPos(s + ',' + (now() % 1e6));
       if(p && p.then) p.then(() => { const rt = performance.now() - t; G.ping = G.ping ? G.ping * .8 + rt * .2 : rt; (G.pings = G.pings || []).push(rt); if(G.pings.length > 60) G.pings.shift(); done(); }, done);
       else done();
@@ -1648,7 +1648,23 @@ function loop(t){
   requestAnimationFrame(loop);
 }
 // 📊 렉 원인 찾기용: 10초마다 내 기기 상태를 서버에 남김(인터넷 속도·화면 속도·느린 연결·친구 위치가 늦게 온 정도)
-const NS = {fr: [], at: 0};
+const NS = {fr: [], at: 0, dc: 0, dcMax: 0, kick: 0};
+// ───────── 빨리 다시 연결하기(2026-12-22) ─────────
+// Firebase는 다시 붙다 실패할수록 다음 시도를 점점 늦게(최대 몇 분) 하고, 반쯤 죽은 와이파이는 끊긴 걸 알아채는 데 수십 초 걸림
+// → ① 끊긴 지 2초 넘으면 5초마다 바로 다시 시도 ② 보낸 위치가 6초 넘게 서버에 안 닿으면 연결을 새로 맺음 ③ 와이파이가 돌아오면 바로
+let kickT = 0;
+function kickConn(){
+  if(!fdb || performance.now() - kickT < 5000) return;
+  kickT = performance.now(); NS.kick++;
+  try{ fdb.goOffline(); setTimeout(() => { try{ fdb.goOnline(); }catch(e){} }, 150); }catch(e){}
+}
+setInterval(() => {
+  if(!fdb || G.mode === 'solo' || !G.room) return;
+  const t = performance.now();
+  if(G.offAt && t - G.offAt > 2000) kickConn();
+  else if(!G.offAt && G.waitSince && t - G.waitSince > 6000){ G.waitSince = t; kickConn(); }
+}, 1000);
+window.addEventListener('online', () => { if(G.room && G.mode !== 'solo' && (G.offAt || G.posBusy)) kickConn(); });
 function netStat(dt){
   if(dt > 0) { NS.fr.push(dt); if(NS.fr.length > 600) NS.fr.shift(); }
   const t = performance.now();
@@ -1666,7 +1682,7 @@ function netStat(dt){
     const gq = q => gaps.length ? Math.round(gaps[Math.min(gaps.length - 1, Math.floor(gaps.length * q))]) : null;
     const me = rankList().find(r => r.id === MYID);
     R(`rooms/${G.room}/net/${MYID}`).set({team: G.team || 0, n: me ? me.n || '' : '', ping: Math.round(G.ping || 0), pmax: Math.round(Math.max(0, ...(G.pings || [0]))),
-      fps: Math.round(1 / (avg || 1/60)), fps5: Math.round(1 / (slow || 1/60)), lp: G.lp ? 1 : 0, late: Math.round(late), gap: gq(0.5), gap95: gq(0.95), gmax: gq(1), v: 'rm48', lod: window.PPMotion && PPMotion._lod ? PPMotion._lod() : null,
+      fps: Math.round(1 / (avg || 1/60)), fps5: Math.round(1 / (slow || 1/60)), lp: G.lp ? 1 : 0, late: Math.round(late), gap: gq(0.5), gap95: gq(0.95), gmax: gq(1), dc: NS.dc, dcMax: Math.round(NS.dcMax), kick: NS.kick, v: 'rm52', lod: window.PPMotion && PPMotion._lod ? PPMotion._lod() : null,
       stage: G.stage, at: now(), ua: (navigator.userAgent.match(/(CrOS|Windows NT [\d.]+|Android [\d.]+|iPad|iPhone|Mac OS X)/) || ['?'])[0]});
     NS.fr.length = 0;
   }catch(e){}
@@ -1989,7 +2005,8 @@ function watchConn(code, team, name, max){
   let lost = false;
   connRef = db().ref('.info/connected');
   connRef.on('value', async s => {
-    if(!s.val()){ lost = true; return; }
+    if(!s.val()){ lost = true; if(!G.offAt){ G.offAt = performance.now(); NS.dc++; } return; }
+    if(G.offAt){ NS.dcMax = Math.max(NS.dcMax, performance.now() - G.offAt); G.offAt = 0; }
     if(!lost || G.room !== code) return;
     lost = false;
     const slot = await claimSlot(code, team, name, max);
