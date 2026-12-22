@@ -1963,13 +1963,16 @@ async function claimSlot(code, team, name, max){
 let infoRef = null;
 // 2026-12-22: 수업 방은 처음 고른 모둠에 묶임(선생님이 옮겨 줄 때만 바뀜). 기기(MYID)와 이름 둘 다로 기억
 const nameKey = n => 'n' + Array.from(String(n).trim()).map(c => c.codePointAt(0).toString(36)).join('_').slice(0, 300);
-async function lockTeam(code, team, name){
+async function lockTeam(code, team, name){     // 들어갈 수 있는 모둠 번호(team이면 통과) 또는 {name: 막힌 이름의 모둠}
+  // 2026-12-22 고침: 예전엔 다른 모둠 친구 이름을 쓰면 내 기기 잠금이 풀려서, 이름만 바꿔 다른 모둠에 들어갈 수 있었음
+  const dev = (await R(`rooms/${code}/lock/${MYID}`).once('value')).val();
+  if(dev && dev !== team) return dev;
+  const nk = nameKey(name), nl = (await R(`rooms/${code}/lockN/${nk}`).once('value')).val();
+  if(nl && nl.id !== MYID && nl.t !== team) return dev ? {name: nl.t} : nl.t;   // 다른 기기가 다른 모둠에서 쓰는 이름
   let got = null;
   await R(`rooms/${code}/lock/${MYID}`).transaction(cur => { if(cur && cur !== team){ got = cur; return; } return team; });
   if(got) return got;
-  const nk = nameKey(name);
-  await R(`rooms/${code}/lockN/${nk}`).transaction(cur => { if(cur && cur.t !== team && cur.id !== MYID){ got = cur.t; return; } return {t: team, id: MYID}; });
-  if(got){ R(`rooms/${code}/lock/${MYID}`).remove(); return got; }
+  R(`rooms/${code}/lockN/${nk}`).set({t: team, id: MYID});
   return team;
 }
 async function joinRoom(code, team, info){
@@ -1977,6 +1980,7 @@ async function joinRoom(code, team, info){
   const friend = info.mode === 'friend', max = friend ? 4 : MAX_SLOTS;
   if(!friend){
     const lt = await lockTeam(code, team, name);
+    if(lt && lt.name) return msg(`'${name}'은(는) ${lt.name}모둠 친구가 쓰는 이름이에요. 내 이름으로 바꿔 주세요`);
     if(lt !== team){ msg(`${lt}모둠에 이미 들어갔어요. 모둠은 선생님만 바꿀 수 있어요 🙏`); return showTeamOnly(lt); }
   }
   const slot = await claimSlot(code, team, name, max);
