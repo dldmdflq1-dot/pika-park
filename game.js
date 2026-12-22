@@ -161,6 +161,17 @@ const G = {
   lastPos: '', lastPosT: 0, lastW: '', lastWT: 0, posBusy: 0, ping: 0
 };
 
+// 끊김 표시: off/{연결번호} = 끊긴 시각. 지금 연결번호(c)의 끊김만 진짜(예전 연결이 늦게 남긴 끊김·다른 학생의 끊김은 무시)
+// 2026-12-22: 늦게 도착한 예전 연결의 끊김이 다시 붙은 학생에게 붙어, 연결돼 있는데도 모두의 화면(자기 화면까지)에서 빠지던 것 고침
+function isGhost(sl){ if(!sl || !sl.off) return false; if(typeof sl.off === 'number') return true; return !!(sl.c && sl.off[sl.c]); }
+function ghostAt(sl){ return typeof sl.off === 'number' ? sl.off : (sl.off && sl.c && sl.off[sl.c]) || 0; }
+let healT = 0;
+async function healSlot(){
+  if(G.offAt || G._moving || !G.room || G.mode === 'solo' || performance.now() - healT < 2000) return;
+  healT = performance.now();
+  const r = await R(`rooms/${G.room}/t/${G.team}/s`).transaction(cur => { if(!cur) return cur; for(const k of Object.keys(cur)) if(cur[k] && cur[k].id === MYID){ cur[k].c = G.conn; delete cur[k].off; } return cur; });
+  R(`rooms/${G.room}/t/${G.team}/s/${G.slotK}/off/${G.conn}`).onDisconnect().set(TS());
+}
 function rankList(){       // 접속 중인 팀원(자리 번호 순)
   return Object.keys(G.slots).map(Number).sort((a, b) => a - b).map(k => ({slot: k, id: G.slots[k].id, n: G.slots[k].n, char: validChar(G.slots[k].char, k % CHAR_NAMES.length)}));
 }
@@ -244,7 +255,12 @@ function onSt(st){
 function onSlots(s){
   G.slots = {}; G.ghosts = {};
   // 2026-12-22: 와이파이가 잠깐 끊기면 서버가 자리를 지워 친구 화면에서 캐릭터가 사라지던 것 → 자리는 두고 off(끊긴 시각)만 표시, 돌아오면 그대로
-  if(s) Object.keys(s).forEach(k => { if(s[k] && s[k].id){ if(s[k].off) G.ghosts[s[k].id] = s[k]; else G.slots[k] = s[k]; } });
+  let heal = false;
+  if(s) Object.keys(s).forEach(k => { const sl = s[k]; if(!sl || !sl.id) return;
+    if(!isGhost(sl)) G.slots[k] = sl;
+    else if(sl.id === MYID){ G.slots[k] = sl; heal = true; }      // 나는 연결돼 있는데 '끊김'이 붙어 있으면 내 캐릭터는 그대로 두고 표시를 지움
+    else G.ghosts[sl.id] = sl; });
+  if(heal) healSlot();
   syncPlayers();
   Object.values(G.players).forEach(P => P.inDoor = !!(G.st.in && G.st.in[P.id]));
   updateHud();
@@ -1410,7 +1426,7 @@ function render(t){
       g.beginPath(); g.moveTo(ax, ay); g.quadraticCurveTo((ax + bx)/2, (ay + by)/2 + sag, bx, by); g.stroke();
     }
   }
-  Object.keys(G.ghosts || {}).forEach(id => { const Q = G.gone && G.gone[id]; if(!Q || Q.run !== G.run || Q.inDoor || now() - (G.ghosts[id].off || 0) > 90000) return;
+  Object.keys(G.ghosts || {}).forEach(id => { const Q = G.gone && G.gone[id]; if(!Q || Q.run !== G.run || Q.inDoor || now() - ghostAt(G.ghosts[id]) > 90000) return;
     g.globalAlpha = .45; g.font = 'bold 13px Galmuri, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillStyle = '#1f2340'; g.fillText('📡 ' + (Q.name || '') + ' 연결 중…', Q.x + PW/2, Q.y - 10);
     g.fillStyle = '#9ca3af'; roundRect(g, Q.x, Q.y, PW, PH, 6); g.fill(); g.globalAlpha = 1; });
@@ -1931,15 +1947,16 @@ function msg(s){ const m = $('#msg'); if(m) m.textContent = s; }
 
 async function claimSlot(code, team, name, max){
   let mine = null;
+  G.conn = G.conn || 'c' + Math.random().toString(36).slice(2, 9);
   const res = await R(`rooms/${code}/t/${team}/s`).transaction(cur => {
     cur = cur || {};
-    for(const k of Object.keys(cur)) if(cur[k] && cur[k].id === MYID){ mine = +k; cur[k].n = name; cur[k].char = chosenChar; delete cur[k].off; return cur; }
-    const free = k => !cur[k] || (cur[k].off && now() - cur[k].off > 90000);    // 끊긴 지 1분 반 넘은 자리는 빈자리
-    for(let k = 0; k < (max || MAX_SLOTS); k++) if(free(k)){ mine = k; cur[k] = {id: MYID, n: name, char: chosenChar}; return cur; }
+    for(const k of Object.keys(cur)) if(cur[k] && cur[k].id === MYID){ mine = +k; cur[k].n = name; cur[k].char = chosenChar; cur[k].c = G.conn; delete cur[k].off; return cur; }
+    const free = k => !cur[k] || !cur[k].id || (isGhost(cur[k]) && now() - ghostAt(cur[k]) > 90000);    // 끊긴 지 1분 반 넘은 자리는 빈자리
+    for(let k = 0; k < (max || MAX_SLOTS); k++) if(free(k)){ mine = k; cur[k] = {id: MYID, n: name, char: chosenChar, c: G.conn}; return cur; }
     mine = null; return;
   });
   if(!res || !res.committed || mine == null) return null;
-  R(`rooms/${code}/t/${team}/s/${mine}/off`).onDisconnect().set(TS());
+  R(`rooms/${code}/t/${team}/s/${mine}/off/${G.conn}`).onDisconnect().set(TS());
   return mine;
 }
 
@@ -1990,6 +2007,7 @@ function watchMove(code, info){
     if(!k || G.room !== code || k === G.team || G._moving) return;
     G._moving = true;
     try{
+      R(`rooms/${code}/t/${G.team}/s/${G.slotK}/off/${G.conn}`).onDisconnect().cancel();
       await Promise.all([R(`rooms/${code}/t/${G.team}/s/${G.slotK}`).remove(), R(`rooms/${code}/t/${G.team}/p/${MYID}`).remove(), R(`rooms/${code}/t/${G.team}/st/in/${MYID}`).remove()]);
       if(B) B.stop();
       G.players = {}; G.gone = {}; G._mine = null; G.run = -1; G.stage = null;
@@ -2009,6 +2027,7 @@ function watchConn(code, team, name, max){
     if(G.offAt){ NS.dcMax = Math.max(NS.dcMax, performance.now() - G.offAt); G.offAt = 0; }
     if(!lost || G.room !== code) return;
     lost = false;
+    G.conn = 'c' + Math.random().toString(36).slice(2, 9);   // 새 연결번호(예전 연결이 늦게 남기는 끊김 표시는 무시됨)
     const slot = await claimSlot(code, team, name, max);
     if(slot == null){ toast('다시 연결됐지만 자리가 꽉 찼어요'); return; }
     G.slotK = slot;
@@ -2054,6 +2073,7 @@ function showLobby(info){
 async function leaveRoom(){
   if(G.room != null && G.slotK != null){
     try{
+      R(`rooms/${G.room}/t/${G.team}/s/${G.slotK}/off/${G.conn}`).onDisconnect().cancel();
       await Promise.all([
         R(`rooms/${G.room}/t/${G.team}/s/${G.slotK}`).remove(),
         R(`rooms/${G.room}/t/${G.team}/p/${MYID}`).remove(),
@@ -2357,7 +2377,7 @@ function drawTeacher(){
     </div>
     ${state === 'end' ? `<div class="endTv"><div class="big">🏁 최종 순위</div>${rankingHtml(I, TC.t, 0)}</div>` : ''}
     <div class="tGrid">${Array.from({length: I.teams}, (_, i) => i + 1).map(k => {
-      const tk = TC.t[k] || {}, st = tk.st || {}, mem = Object.keys(tk.s || {}).filter(sk => tk.s[sk] && !(tk.s[sk].off && now() - tk.s[sk].off > 90000)).sort((a, b) => a - b).map(sk => ({slot: +sk, n: tk.s[sk].n, id: tk.s[sk].id, off: !!tk.s[sk].off}));
+      const tk = TC.t[k] || {}, st = tk.st || {}, mem = Object.keys(tk.s || {}).filter(sk => tk.s[sk] && tk.s[sk].id && !(isGhost(tk.s[sk]) && now() - ghostAt(tk.s[sk]) > 90000)).sort((a, b) => a - b).map(sk => ({slot: +sk, n: tk.s[sk].n, id: tk.s[sk].id, off: isGhost(tk.s[sk])}));
       const idx = c.indexOf(st.stage), L = LV[st.stage];
       const where = state === 'lobby' ? '기다리는 중' : st.done ? '🎉 모두 클리어!' : L ? `<b>${stepName(st.stage, I.course || '본편')}</b>${L.diff === '프롤로그' ? '' : '/' + (L.diff === '본편' ? bonN(I.course || '본편') : c.filter(j => LV[j].diff === L.diff).length)} · ${esc(L.name)}` : '-';
       const inN = Object.keys(st.in || {}).length;
@@ -2444,7 +2464,7 @@ async function teacherMove(id, from, label){
   const up = {};
   up[`lock/${id}`] = k;
   if(n) up[`lockN/${nameKey(n)}`] = {t: k, id};
-  if(sk != null && s[sk].off){ up[`t/${from}/s/${sk}`] = null; up[`t/${from}/p/${id}`] = null; }   // 끊긴 학생은 자리만 비워 둠(돌아오면 새 모둠으로)
+  if(sk != null && isGhost(s[sk])){ up[`t/${from}/s/${sk}`] = null; up[`t/${from}/p/${id}`] = null; }   // 끊긴 학생은 자리만 비워 둠(돌아오면 새 모둠으로)
   await R(`rooms/${TC.room}`).update(up);
 }
 // ───────── 모둠별 일시정지(2026-12-22): st.pu = 풀리는 시각(서버 시계) 또는 true(선생님이 풀 때까지) ─────────
