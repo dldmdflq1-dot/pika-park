@@ -1933,6 +1933,12 @@ async function findRoom(){
   const info = (await R(`rooms/${code}/info`).once('value')).val();
   if(!info) return msg('그런 방이 없어요. 번호를 다시 확인해 주세요');
   if(info.mode === 'friend') return joinRoom(code, 1, info);
+  const at = +Q.get('team') || 0;      // 연수 응워포인트: 배정된 모둠으로 바로 입장 (2026-12-22)
+  if(at && !Q.has('edit')){
+    const k = (at - 1) % info.teams + 1, lt = await lockTeam(code, k, name);
+    msg('');
+    return joinRoom(code, lt && !lt.name ? lt : k, info);
+  }
   const counts = {};
   const t = (await R(`rooms/${code}/t`).once('value')).val() || {};
   for(let k = 1; k <= info.teams; k++) counts[k] = Object.keys((t[k] && t[k].s) || {}).length;
@@ -2532,6 +2538,10 @@ function boot(){
   setupTouch();
   if(Q.has('teacher')) return teacherHome();
   if(Q.has('play')) return homePlay();
+  if(Q.get('team') && Q.get('name')){
+    localStorage.pp_name = Q.get('name').trim().slice(0, 8);
+    if(localStorage.pp_char == null) localStorage.pp_char = chosenChar = validChar(Math.floor(Math.random() * CHAR_NAMES.length));
+  }
   homeClass();
   if(Q.get('room') && localStorage.pp_name && !Q.has('edit')) findRoom();
   if(Q.has('edit')){ msg('이름을 고치고 들어가기 → 모둠을 다시 골라요'); const n = $('#inName'); n && n.focus(); n && n.select(); }
